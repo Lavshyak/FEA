@@ -43,7 +43,9 @@
 4. FEA выбирает привязанный upstream-аккаунт и сессию.
 5. FEA выполняет операцию в Forgejo:
    - через официальный API, если операция поддерживается;
-   - через web-адаптер с корректным CSRF-токеном, если операции нет в API.
+   - через web-адаптер с Cookie Jar и same-origin заголовками
+     (`Sec-Fetch-Site: same-origin` или совпадающий `Origin`), если операции
+     нет в API.
 6. FEA преобразует ответ Forgejo в собственный DTO и отдаёт только разрешённые поля.
 7. FEA пишет запись в аудит-лог и возвращает ответ агенту.
 
@@ -54,7 +56,7 @@
 Плюсы:
 - стабильный контракт;
 - нормальные коды ошибок;
-- не нужно парсить HTML и CSRF;
+- не нужно парсить HTML и поддерживать браузерную сессию;
 - проще тестировать.
 
 Минусы:
@@ -67,8 +69,12 @@
 Требования:
 - cookie сессии хранится в зашифрованном виде (AES-GCM/secretbox, ключ отдельно);
 - FEA хранит Cookie Jar и при необходимости обновляет его из `Set-Cookie`;
-- FEA получает и подставляет CSRF-токен (`_csrf`), привязанный к сессии;
-- CSRF-токен и cookie никогда не возвращаются агенту и не пишутся в логи;
+- FEA отправляет сохранённую cookie сессии и для небезопасных методов
+  (`POST`/`PUT`/`DELETE`/`PATCH`) заголовок `Sec-Fetch-Site: same-origin`
+  (либо `Origin`, совпадающий с базовым URL Forgejo); `_csrf`-токена в
+  Forgejo 17.0.4 нет, Forgejo использует Go `http.CrossOriginProtection`;
+- cookie и заголовки/данные web-сессии никогда не возвращаются агенту и не
+  пишутся в логи;
 - маршруты web-адаптера жёстко зашиты в коде: метод + конкретный путь Forgejo +
   ожидаемые поля формы; произвольный путь от агента не принимается;
 - FEA валидирует параметры формы (`project_id`, `column_id`, `issue_ids`, repo и т.п.)
@@ -76,6 +82,9 @@
 - если Forgejo вернул 401/403/редирект на логин, сессия помечается истёкшей,
   FEA возвращает `503 upstream_session_expired` и пишет алерт; тихий вход под
   другим аккаунтом запрещён.
+
+Каталог допустимых web-маршрутов, форматов тел и механика запросов:
+[`forgejo-browser-api.md`](forgejo-browser-api.md).
 
 После появления нужного API в Forgejo web-адаптер для этой операции отключается.
 
@@ -98,12 +107,15 @@ tokens
   created_at, expires_at, revoked_at, last_used_at
 
 upstream_accounts
-  id, forgejo_url, username, session_ciphertext, csrf_token,
+  id, forgejo_url, username, session_ciphertext,
   expires_at, status, updated_at
 
 audit_log
   id, ts, token_id, action, resource, status, error_code, latency_ms, ip
 ```
+
+Отдельное поле для CSRF-токена не требуется: в Forgejo 17.0.4 CSRF-токен не
+используется (см. [`forgejo-browser-api.md`](forgejo-browser-api.md), §3.2).
 
 Для 2 ГБ VDS достаточно SQLite в WAL-режиме. При желании — PostgreSQL.
 Ключ шифрования cookie хранится вне БД (env/secret file с правами `600`).

@@ -17,7 +17,9 @@ FEA — отдельный сервис-шлюз перед Forgejo, котор�
   не только создать ишуй, но и редактировать/закрывать/удалять ишуи, менять лейблы
   и майлстоуны.
 - В Forgejo 17.0.4 нет REST API для проектов/досок, поэтому добавить ишуй в проект
-  можно только через веб-сессию и CSRF-форму.
+  можно только через веб-сессию и браузерный web-маршрут
+  `POST .../{issues|pulls}/projects` (защита cross-origin — по заголовкам
+  `Sec-Fetch-Site`/`Origin`, без `_csrf`-токена).
 - Давать ИИ-агенту cookie пользователя нельзя: это полная сессия со всеми правами.
 - Прозрачный reverse proxy с проверкой cookie решает только часть проблемы и легко
   обходится, если Forgejo доступен напрямую или если whitelist проверяет только URL.
@@ -30,7 +32,7 @@ FEA решает это как action-based шлюз: агент видит то
 - **Deny by default**: без явного права действие запрещено.
 - **Action-based API**: FEA предоставляет ограниченные действия, а не прозрачный
   прокси произвольных URL Forgejo.
-- **Агент никогда не видит cookie/сессию Forgejo и CSRF-токены.**
+- **Агент никогда не видит cookie/сессию Forgejo и внутренние данные web-адаптера.**
 - **Официальный API Forgejo — в приоритете.** Веб-сессия используется только как
   адаптер для операций, которых нет в API.
 - **Второй контур защиты — ACL Forgejo.** FEA работает от отдельного бот-аккаунта
@@ -42,7 +44,7 @@ FEA решает это как action-based шлюз: агент видит то
 ```text
 Агент --(FEA-токен)--> FEA API --(проверка прав)--> Forgejo
                                               |-- официальный REST API (PAT бота)
-                                              `-- web-сессия + CSRF (только для gap-операций)
+                                              `-- web-сессия + cross-origin заголовки (только для gap-операций)
 ```
 
 1. Агент отправляет запрос в FEA API с `Authorization: Bearer <FEA-токен>`.
@@ -58,8 +60,9 @@ FEA решает это как action-based шлюз: агент видит то
 - [docs/architecture.md](docs/architecture.md) — архитектура, компоненты, поток запроса, деплой.
 - [docs/permissions.md](docs/permissions.md) — FEA-токены, права, бот-аккаунт, жизненный цикл.
 - [docs/api.md](docs/api.md) — API FEA, ошибки, эндпоинты, фильтрация ответов.
-- [docs/security.md](docs/security.md) — модель угроз, cookie/CSRF, аудит, тесты.
+- [docs/security.md](docs/security.md) — модель угроз, cookie/cross-origin защита, аудит, тесты.
 - [docs/forgejo-notes.md](docs/forgejo-notes.md) — ограничения Forgejo и статус Project API.
+- [docs/forgejo-browser-api.md](docs/forgejo-browser-api.md) — полный каталог браузерных маршрутов Forgejo 17.0.4 (CSV/JSON), механика web-запросов и gap-анализ.
 - [docs/decisions.md](docs/decisions.md) — принятые архитектурные решения.
 - [docs/roadmap.md](docs/roadmap.md) — рамки первой версии и дальнейшие шаги.
 - [forgejo_extended_api.txt](forgejo_extended_api.txt) — исходная краткая формулировка.

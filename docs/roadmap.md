@@ -16,7 +16,7 @@
   - `POST /api/v1/repos/{owner}/{repo}/issues`
   - `POST /api/v1/orgs/{org}/projects/{project_id}/issues`
 - API-адаптер для ишуев, web-адаптер для добавления в проект.
-- Шифрованное хранение cookie/CSRF.
+- Шифрованное хранение cookie (в 17.0.4 CSRF-токен не нужен; same-origin заголовки добавляет web-адаптер).
 - Аудит-лог без секретов.
 - Rate limit и лимит тела.
 - Административный CLI.

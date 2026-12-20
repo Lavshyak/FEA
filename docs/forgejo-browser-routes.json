@@ -1,0 +1,6002 @@
+[
+  {
+    "file": "routers/web/web.go",
+    "line": 363,
+    "method": "HEAD",
+    "path": "/",
+    "handler": "misc.DummyOK",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 364,
+    "method": "GET",
+    "path": "/assets/*",
+    "handler": "public.FileHandlerFunc()",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 364,
+    "method": "HEAD",
+    "path": "/assets/*",
+    "handler": "public.FileHandlerFunc()",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 364,
+    "method": "OPTIONS",
+    "path": "/assets/*",
+    "handler": "public.FileHandlerFunc()",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 365,
+    "method": "GET",
+    "path": "/avatars/*",
+    "handler": "resizingHandler(\"avatars\", storage.Avatars, avatar.AllowedResizedAvatarSizes)",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 365,
+    "method": "HEAD",
+    "path": "/avatars/*",
+    "handler": "resizingHandler(\"avatars\", storage.Avatars, avatar.AllowedResizedAvatarSizes)",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 366,
+    "method": "GET",
+    "path": "/repo-avatars/*",
+    "handler": "resizingHandler(\"repo-avatars\", storage.RepoAvatars, avatar.AllowedResizedAvatarSizes)",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 366,
+    "method": "HEAD",
+    "path": "/repo-avatars/*",
+    "handler": "resizingHandler(\"repo-avatars\", storage.RepoAvatars, avatar.AllowedResizedAvatarSizes)",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 367,
+    "method": "GET",
+    "path": "/apple-touch-icon.png",
+    "handler": "misc.StaticRedirect(\"/assets/img/apple-touch-icon.png\")",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 367,
+    "method": "HEAD",
+    "path": "/apple-touch-icon.png",
+    "handler": "misc.StaticRedirect(\"/assets/img/apple-touch-icon.png\")",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 368,
+    "method": "GET",
+    "path": "/apple-touch-icon-precomposed.png",
+    "handler": "misc.StaticRedirect(\"/assets/img/apple-touch-icon.png\")",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 368,
+    "method": "HEAD",
+    "path": "/apple-touch-icon-precomposed.png",
+    "handler": "misc.StaticRedirect(\"/assets/img/apple-touch-icon.png\")",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 369,
+    "method": "GET",
+    "path": "/favicon.ico",
+    "handler": "misc.StaticRedirect(\"/assets/img/favicon.png\")",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 369,
+    "method": "HEAD",
+    "path": "/favicon.ico",
+    "handler": "misc.StaticRedirect(\"/assets/img/favicon.png\")",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 384,
+    "method": "GET",
+    "path": "/captcha/*",
+    "handler": "captcha.Server(captcha.StdWidth, captcha.StdHeight).ServeHTTP",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 384,
+    "method": "HEAD",
+    "path": "/captcha/*",
+    "handler": "captcha.Server(captcha.StdWidth, captcha.StdHeight).ServeHTTP",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 389,
+    "method": "GET",
+    "path": "/metrics",
+    "handler": "Metrics",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 392,
+    "method": "GET",
+    "path": "/robots.txt",
+    "handler": "misc.RobotsTxt",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 392,
+    "method": "HEAD",
+    "path": "/robots.txt",
+    "handler": "misc.RobotsTxt",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 393,
+    "method": "GET",
+    "path": "/manifest.json",
+    "handler": "misc.ManifestJSON",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 393,
+    "method": "HEAD",
+    "path": "/manifest.json",
+    "handler": "misc.ManifestJSON",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 394,
+    "method": "GET",
+    "path": "/ssh_info",
+    "handler": "misc.SSHInfo",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 395,
+    "method": "GET",
+    "path": "/api/healthz",
+    "handler": "healthcheck.Check",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 400,
+    "method": "GET",
+    "path": "/api/swagger",
+    "handler": "misc.Swagger",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 401,
+    "method": "GET",
+    "path": "/api/forgejo/swagger",
+    "handler": "misc.SwaggerForgejo",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 433,
+    "method": "GET",
+    "path": "/login/oauth/userinfo",
+    "handler": "auth.InfoOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 433,
+    "method": "POST",
+    "path": "/login/oauth/userinfo",
+    "handler": "auth.InfoOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 433,
+    "method": "OPTIONS",
+    "path": "/login/oauth/userinfo",
+    "handler": "auth.InfoOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 639,
+    "method": "GET",
+    "path": "/",
+    "handler": "Home",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 640,
+    "method": "GET",
+    "path": "/sitemap.xml",
+    "handler": "HomeSitemap",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 642,
+    "method": "GET",
+    "path": "/.well-known/openid-configuration",
+    "handler": "auth.OIDCWellKnown",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 644,
+    "method": "GET",
+    "path": "/.well-known/nodeinfo",
+    "handler": "NodeInfoLinks",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 645,
+    "method": "GET",
+    "path": "/.well-known/webfinger",
+    "handler": "WebfingerQuery",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 647,
+    "method": "GET",
+    "path": "/.well-known/change-password",
+    "handler": "<inline>",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 650,
+    "method": "GET",
+    "path": "/.well-known/*",
+    "handler": "public.FileHandlerFunc()",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 650,
+    "method": "HEAD",
+    "path": "/.well-known/*",
+    "handler": "public.FileHandlerFunc()",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 654,
+    "method": "GET",
+    "path": "/explore",
+    "handler": "<inline>",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 657,
+    "method": "GET",
+    "path": "/explore/repos",
+    "handler": "explore.Repos",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 658,
+    "method": "GET",
+    "path": "/explore/repos/sitemap-{idx}.xml",
+    "handler": "explore.Repos",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 659,
+    "method": "GET",
+    "path": "/explore/users",
+    "handler": "explore.Users",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 660,
+    "method": "GET",
+    "path": "/explore/users/sitemap-{idx}.xml",
+    "handler": "explore.Users",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 661,
+    "method": "GET",
+    "path": "/explore/organizations",
+    "handler": "explore.Organizations",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 662,
+    "method": "GET",
+    "path": "/explore/code",
+    "handler": "explore.Code",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 668,
+    "method": "GET",
+    "path": "/explore/topics/search",
+    "handler": "explore.TopicSearch",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 671,
+    "method": "GET",
+    "path": "/issues",
+    "handler": "user.Issues",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 672,
+    "method": "GET",
+    "path": "/issues/search",
+    "handler": "repo.SearchIssues",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 676,
+    "method": "GET",
+    "path": "/report_abuse",
+    "handler": "moderation.NewReport",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 677,
+    "method": "POST",
+    "path": "/report_abuse",
+    "handler": "moderation.CreatePost",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 680,
+    "method": "GET",
+    "path": "/pulls",
+    "handler": "user.Pulls",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 681,
+    "method": "GET",
+    "path": "/milestones",
+    "handler": "user.Milestones",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 685,
+    "method": "GET",
+    "path": "/user/login",
+    "handler": "auth.SignIn",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 687,
+    "method": "POST",
+    "path": "/user/login",
+    "handler": "auth.SignInPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 690,
+    "method": "GET",
+    "path": "/user/login/openid",
+    "handler": "auth.SignInOpenID",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 691,
+    "method": "POST",
+    "path": "/user/login/openid",
+    "handler": "auth.SignInOpenIDPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 695,
+    "method": "GET",
+    "path": "/user/openid/connect",
+    "handler": "auth.ConnectOpenID",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 696,
+    "method": "POST",
+    "path": "/user/openid/connect",
+    "handler": "auth.ConnectOpenIDPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 699,
+    "method": "GET",
+    "path": "/user/openid/register",
+    "handler": "openIDSignUpEnabled",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 700,
+    "method": "POST",
+    "path": "/user/openid/register",
+    "handler": "auth.RegisterOpenIDPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 703,
+    "method": "GET",
+    "path": "/user/sign_up",
+    "handler": "auth.SignUp",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 704,
+    "method": "POST",
+    "path": "/user/sign_up",
+    "handler": "auth.SignUpPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 705,
+    "method": "GET",
+    "path": "/user/link_account",
+    "handler": "auth.LinkAccount",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 706,
+    "method": "POST",
+    "path": "/user/link_account_signin",
+    "handler": "auth.LinkAccountPostSignIn",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 707,
+    "method": "POST",
+    "path": "/user/link_account_signup",
+    "handler": "auth.LinkAccountPostRegister",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 709,
+    "method": "GET",
+    "path": "/user/two_factor",
+    "handler": "auth.TwoFactor",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 710,
+    "method": "POST",
+    "path": "/user/two_factor",
+    "handler": "auth.TwoFactorPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 711,
+    "method": "GET",
+    "path": "/user/two_factor/scratch",
+    "handler": "auth.TwoFactorScratch",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 712,
+    "method": "POST",
+    "path": "/user/two_factor/scratch",
+    "handler": "auth.TwoFactorScratchPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 715,
+    "method": "GET",
+    "path": "/user/webauthn",
+    "handler": "auth.WebAuthn",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 716,
+    "method": "GET",
+    "path": "/user/webauthn/assertion",
+    "handler": "auth.WebAuthnLoginAssertion",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 717,
+    "method": "POST",
+    "path": "/user/webauthn/assertion",
+    "handler": "auth.WebAuthnLoginAssertionPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 721,
+    "method": "*",
+    "path": "/user/events",
+    "handler": "events.Events",
+    "category": "user_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 725,
+    "method": "GET",
+    "path": "/login/oauth/authorize",
+    "handler": "auth.AuthorizeOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 726,
+    "method": "POST",
+    "path": "/login/oauth/grant",
+    "handler": "auth.GrantApplicationOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 728,
+    "method": "POST",
+    "path": "/login/oauth/authorize",
+    "handler": "auth.AuthorizeOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 732,
+    "method": "POST",
+    "path": "/login/oauth/access_token",
+    "handler": "auth.AccessTokenOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 732,
+    "method": "OPTIONS",
+    "path": "/login/oauth/access_token",
+    "handler": "auth.AccessTokenOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 733,
+    "method": "GET",
+    "path": "/login/oauth/keys",
+    "handler": "auth.OIDCKeys",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 733,
+    "method": "OPTIONS",
+    "path": "/login/oauth/keys",
+    "handler": "auth.OIDCKeys",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 734,
+    "method": "POST",
+    "path": "/login/oauth/introspect",
+    "handler": "auth.IntrospectOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 734,
+    "method": "OPTIONS",
+    "path": "/login/oauth/introspect",
+    "handler": "auth.IntrospectOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 739,
+    "method": "GET",
+    "path": "/user/settings",
+    "handler": "user_setting.Profile",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 740,
+    "method": "POST",
+    "path": "/user/settings",
+    "handler": "user_setting.ProfilePost",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 741,
+    "method": "GET",
+    "path": "/user/settings/change_password",
+    "handler": "auth.MustChangePassword",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 742,
+    "method": "POST",
+    "path": "/user/settings/change_password",
+    "handler": "auth.MustChangePasswordPost",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 743,
+    "method": "POST",
+    "path": "/user/settings/avatar",
+    "handler": "user_setting.AvatarPost",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 744,
+    "method": "POST",
+    "path": "/user/settings/avatar/delete",
+    "handler": "user_setting.DeleteAvatar",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 746,
+    "method": "GET",
+    "path": "/user/settings/account",
+    "handler": "user_setting.Account",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 746,
+    "method": "POST",
+    "path": "/user/settings/account",
+    "handler": "user_setting.AccountPost",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 747,
+    "method": "POST",
+    "path": "/user/settings/account/email",
+    "handler": "user_setting.EmailPost",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 748,
+    "method": "POST",
+    "path": "/user/settings/account/email/delete",
+    "handler": "user_setting.DeleteEmail",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 749,
+    "method": "POST",
+    "path": "/user/settings/account/delete",
+    "handler": "user_setting.DeleteAccount",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 752,
+    "method": "GET",
+    "path": "/user/settings/appearance",
+    "handler": "user_setting.Appearance",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 753,
+    "method": "POST",
+    "path": "/user/settings/appearance/language",
+    "handler": "user_setting.UpdateUserLang",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 754,
+    "method": "POST",
+    "path": "/user/settings/appearance/hints",
+    "handler": "user_setting.UpdateUserHints",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 755,
+    "method": "POST",
+    "path": "/user/settings/appearance/hidden_comments",
+    "handler": "user_setting.UpdateUserHiddenComments",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 756,
+    "method": "POST",
+    "path": "/user/settings/appearance/theme",
+    "handler": "user_setting.UpdateUIThemePost",
+    "category": "user_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 759,
+    "method": "GET",
+    "path": "/user/settings/security",
+    "handler": "security.Security",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 761,
+    "method": "POST",
+    "path": "/user/settings/security/two_factor/regenerate_scratch",
+    "handler": "security.RegenerateScratchTwoFactor",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 762,
+    "method": "POST",
+    "path": "/user/settings/security/two_factor/disable",
+    "handler": "security.DisableTwoFactor",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 763,
+    "method": "GET",
+    "path": "/user/settings/security/two_factor/enroll",
+    "handler": "security.EnrollTwoFactor",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 764,
+    "method": "POST",
+    "path": "/user/settings/security/two_factor/enroll",
+    "handler": "security.EnrollTwoFactorPost",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 765,
+    "method": "GET",
+    "path": "/user/settings/security/two_factor/reenroll",
+    "handler": "security.ReenrollTwoFactor",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 766,
+    "method": "POST",
+    "path": "/user/settings/security/two_factor/reenroll",
+    "handler": "security.ReenrollTwoFactorPost",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 769,
+    "method": "POST",
+    "path": "/user/settings/security/webauthn/request_register",
+    "handler": "security.WebAuthnRegister",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 770,
+    "method": "POST",
+    "path": "/user/settings/security/webauthn/register",
+    "handler": "security.WebauthnRegisterPost",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 771,
+    "method": "POST",
+    "path": "/user/settings/security/webauthn/delete",
+    "handler": "security.WebauthnDelete",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 774,
+    "method": "POST",
+    "path": "/user/settings/security/openid",
+    "handler": "security.OpenIDPost",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 775,
+    "method": "POST",
+    "path": "/user/settings/security/openid/delete",
+    "handler": "security.DeleteOpenID",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 776,
+    "method": "POST",
+    "path": "/user/settings/security/openid/toggle_visibility",
+    "handler": "security.ToggleOpenIDVisibility",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 778,
+    "method": "POST",
+    "path": "/user/settings/security/account_link",
+    "handler": "security.DeleteAccountLink",
+    "category": "user_settings_security"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 784,
+    "method": "GET",
+    "path": "/user/settings/applications/oauth2/{id}",
+    "handler": "user_setting.OAuth2ApplicationShow",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 785,
+    "method": "POST",
+    "path": "/user/settings/applications/oauth2/{id}",
+    "handler": "user_setting.OAuthApplicationsEdit",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 786,
+    "method": "POST",
+    "path": "/user/settings/applications/oauth2/{id}/regenerate_secret",
+    "handler": "user_setting.OAuthApplicationsRegenerateSecret",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 787,
+    "method": "POST",
+    "path": "/user/settings/applications/oauth2",
+    "handler": "user_setting.OAuthApplicationsPost",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 788,
+    "method": "POST",
+    "path": "/user/settings/applications/oauth2/{id}/delete",
+    "handler": "user_setting.DeleteOAuth2Application",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 789,
+    "method": "POST",
+    "path": "/user/settings/applications/oauth2/{id}/revoke/{grantId}",
+    "handler": "user_setting.RevokeOAuth2Grant",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 795,
+    "method": "GET",
+    "path": "/user/settings/applications/tokens/new",
+    "handler": "user_setting.AccessTokenCreate",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 796,
+    "method": "POST",
+    "path": "/user/settings/applications/tokens/new",
+    "handler": "user_setting.AccessTokenCreatePost",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 797,
+    "method": "POST",
+    "path": "/user/settings/applications/tokens/delete",
+    "handler": "user_setting.DeleteAccessToken",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 798,
+    "method": "POST",
+    "path": "/user/settings/applications/tokens/regenerate",
+    "handler": "user_setting.RegenerateAccessToken",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 801,
+    "method": "GET",
+    "path": "/user/settings/applications",
+    "handler": "user_setting.Applications",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 807,
+    "method": "GET",
+    "path": "/user/settings/authorized-integrations/{ui}/new",
+    "handler": "user_setting.NewAuthorizedIntegration",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 808,
+    "method": "POST",
+    "path": "/user/settings/authorized-integrations/{ui}/new",
+    "handler": "user_setting.NewAuthorizedIntegrationPost",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 810,
+    "method": "GET",
+    "path": "/user/settings/authorized-integrations/{ui}/{id}",
+    "handler": "user_setting.EditAuthorizedIntegration",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 811,
+    "method": "POST",
+    "path": "/user/settings/authorized-integrations/{ui}/{id}",
+    "handler": "user_setting.EditAuthorizedIntegrationPost",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 813,
+    "method": "POST",
+    "path": "/user/settings/authorized-integrations/delete",
+    "handler": "user_setting.DeleteAuthorizedIntegration",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 814,
+    "method": "GET",
+    "path": "/user/settings/authorized-integrations",
+    "handler": "user_setting.ListAuthorizedIntegrations",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 817,
+    "method": "GET",
+    "path": "/user/settings/keys",
+    "handler": "user_setting.Keys",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 818,
+    "method": "POST",
+    "path": "/user/settings/keys",
+    "handler": "user_setting.KeysPost",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 819,
+    "method": "POST",
+    "path": "/user/settings/keys/delete",
+    "handler": "user_setting.DeleteKey",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 821,
+    "method": "GET",
+    "path": "/user/settings/packages",
+    "handler": "user_setting.Packages",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 824,
+    "method": "GET",
+    "path": "/user/settings/packages/rules/add",
+    "handler": "user_setting.PackagesRuleAdd",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 825,
+    "method": "POST",
+    "path": "/user/settings/packages/rules/add",
+    "handler": "user_setting.PackagesRuleAddPost",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 828,
+    "method": "GET",
+    "path": "/user/settings/packages/rules/{id}",
+    "handler": "user_setting.PackagesRuleEdit",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 829,
+    "method": "POST",
+    "path": "/user/settings/packages/rules/{id}",
+    "handler": "user_setting.PackagesRuleEditPost",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 830,
+    "method": "GET",
+    "path": "/user/settings/packages/rules/{id}/preview",
+    "handler": "user_setting.PackagesRulePreview",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 834,
+    "method": "POST",
+    "path": "/user/settings/packages/cargo/initialize",
+    "handler": "user_setting.InitializeCargoIndex",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 835,
+    "method": "POST",
+    "path": "/user/settings/packages/cargo/rebuild",
+    "handler": "user_setting.RebuildCargoIndex",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 837,
+    "method": "POST",
+    "path": "/user/settings/packages/chef/regenerate_keypair",
+    "handler": "user_setting.RegenerateChefKeyPair",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 841,
+    "method": "GET",
+    "path": "/user/settings/actions",
+    "handler": "user_setting.RedirectToDefaultSetting",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 623,
+    "method": "GET",
+    "path": "/user/settings/actions/runners",
+    "handler": "shared_actions.RunnersList",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 625,
+    "method": "GET",
+    "path": "/user/settings/actions/runners/new",
+    "handler": "shared_actions.RunnerCreate",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 626,
+    "method": "POST",
+    "path": "/user/settings/actions/runners/new",
+    "handler": "shared_actions.RunnerCreatePost",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 627,
+    "method": "GET",
+    "path": "/user/settings/actions/runners/{runnerid}",
+    "handler": "shared_actions.RunnerDetails",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 629,
+    "method": "GET",
+    "path": "/user/settings/actions/runners/{runnerid}/edit",
+    "handler": "shared_actions.RunnerEdit",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 630,
+    "method": "POST",
+    "path": "/user/settings/actions/runners/{runnerid}/edit",
+    "handler": "shared_actions.RunnerEditPost",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 631,
+    "method": "POST",
+    "path": "/user/settings/actions/runners/{runnerid}/delete",
+    "handler": "shared_actions.RunnerDeletePost",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 632,
+    "method": "GET",
+    "path": "/user/settings/actions/runners/reset_registration_token",
+    "handler": "shared_actions.RunnerResetRegistrationToken",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 614,
+    "method": "GET",
+    "path": "/user/settings/actions/secrets",
+    "handler": "repo_setting.Secrets",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 615,
+    "method": "POST",
+    "path": "/user/settings/actions/secrets",
+    "handler": "repo_setting.SecretsCreatePost",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 616,
+    "method": "POST",
+    "path": "/user/settings/actions/secrets/{secret_id}/edit",
+    "handler": "repo_setting.SecretsEditPost",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 617,
+    "method": "POST",
+    "path": "/user/settings/actions/secrets/{secret_id}/delete",
+    "handler": "repo_setting.SecretsDeletePost",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 605,
+    "method": "GET",
+    "path": "/user/settings/actions/variables",
+    "handler": "repo_setting.Variables",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 606,
+    "method": "POST",
+    "path": "/user/settings/actions/variables/new",
+    "handler": "repo_setting.VariableCreate",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 607,
+    "method": "POST",
+    "path": "/user/settings/actions/variables/{variable_id}/edit",
+    "handler": "repo_setting.VariableUpdate",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 608,
+    "method": "POST",
+    "path": "/user/settings/actions/variables/{variable_id}/delete",
+    "handler": "repo_setting.VariableDelete",
+    "category": "user_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 847,
+    "method": "GET",
+    "path": "/user/settings/organization",
+    "handler": "user_setting.Organization",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 848,
+    "method": "GET",
+    "path": "/user/settings/repos",
+    "handler": "user_setting.Repos",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 849,
+    "method": "POST",
+    "path": "/user/settings/repos/unadopted",
+    "handler": "user_setting.AdoptOrDeleteRepository",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 852,
+    "method": "GET",
+    "path": "/user/settings/hooks",
+    "handler": "user_setting.Webhooks",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 853,
+    "method": "POST",
+    "path": "/user/settings/hooks/delete",
+    "handler": "user_setting.DeleteWebhook",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 854,
+    "method": "GET",
+    "path": "/user/settings/hooks/{type}/new",
+    "handler": "repo_setting.WebhookNew",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 855,
+    "method": "POST",
+    "path": "/user/settings/hooks/{type}/new",
+    "handler": "repo_setting.WebhookCreate",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 857,
+    "method": "GET",
+    "path": "/user/settings/hooks/{id}",
+    "handler": "repo_setting.WebhookEdit",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 858,
+    "method": "POST",
+    "path": "/user/settings/hooks/{id}",
+    "handler": "repo_setting.WebhookUpdate",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 859,
+    "method": "POST",
+    "path": "/user/settings/hooks/{id}/replay/{uuid}",
+    "handler": "repo_setting.WebhookReplay",
+    "category": "user_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 864,
+    "method": "GET",
+    "path": "/user/settings/blocked_users",
+    "handler": "user_setting.BlockedUsers",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 865,
+    "method": "POST",
+    "path": "/user/settings/blocked_users/unblock",
+    "handler": "user_setting.UnblockUser",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 867,
+    "method": "GET",
+    "path": "/user/settings/storage_overview",
+    "handler": "user_setting.StorageOverview",
+    "category": "user_settings_apps"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 871,
+    "method": "GET",
+    "path": "/user/activate",
+    "handler": "auth.Activate",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 872,
+    "method": "POST",
+    "path": "/user/activate",
+    "handler": "auth.ActivatePost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 873,
+    "method": "*",
+    "path": "/user/activate_email",
+    "handler": "auth.ActivateEmail",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 874,
+    "method": "GET",
+    "path": "/user/avatar/{username}/{size}",
+    "handler": "user.AvatarByUserName",
+    "category": "user_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 875,
+    "method": "GET",
+    "path": "/user/recover_account",
+    "handler": "auth.ResetPasswd",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 876,
+    "method": "POST",
+    "path": "/user/recover_account",
+    "handler": "auth.ResetPasswdPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 877,
+    "method": "GET",
+    "path": "/user/forgot_password",
+    "handler": "auth.ForgotPasswd",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 878,
+    "method": "POST",
+    "path": "/user/forgot_password",
+    "handler": "auth.ForgotPasswdPost",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 879,
+    "method": "POST",
+    "path": "/user/logout",
+    "handler": "auth.SignOut",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 880,
+    "method": "GET",
+    "path": "/user/task/{task}",
+    "handler": "user.TaskStatus",
+    "category": "user_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 881,
+    "method": "GET",
+    "path": "/user/stopwatches",
+    "handler": "user.GetStopwatches",
+    "category": "user_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 882,
+    "method": "GET",
+    "path": "/user/search_candidates",
+    "handler": "user.SearchCandidates",
+    "category": "user_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 884,
+    "method": "GET",
+    "path": "/user/oauth2/{provider}",
+    "handler": "auth.SignInOAuth",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 885,
+    "method": "GET",
+    "path": "/user/oauth2/{provider}/callback",
+    "handler": "auth.SignInOAuthCallback",
+    "category": "auth"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 890,
+    "method": "GET",
+    "path": "/avatar/{hash}",
+    "handler": "user.AvatarByEmailHash",
+    "category": "user_profile"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 896,
+    "method": "GET",
+    "path": "/admin",
+    "handler": "admin.Dashboard",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 897,
+    "method": "GET",
+    "path": "/admin/system_status",
+    "handler": "admin.SystemStatus",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 898,
+    "method": "POST",
+    "path": "/admin",
+    "handler": "admin.DashboardPost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 901,
+    "method": "GET",
+    "path": "/admin/self_check",
+    "handler": "admin.SelfCheck",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 905,
+    "method": "GET",
+    "path": "/admin/config",
+    "handler": "admin.Config",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 906,
+    "method": "POST",
+    "path": "/admin/config",
+    "handler": "admin.ChangeConfig",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 907,
+    "method": "POST",
+    "path": "/admin/config/test_mail",
+    "handler": "admin.SendTestMail",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 908,
+    "method": "POST",
+    "path": "/admin/config/test_cache",
+    "handler": "admin.TestCache",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 909,
+    "method": "GET",
+    "path": "/admin/config/settings",
+    "handler": "admin.ConfigSettings",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 913,
+    "method": "GET",
+    "path": "/admin/monitor/stats",
+    "handler": "admin.MonitorStats",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 914,
+    "method": "GET",
+    "path": "/admin/monitor/cron",
+    "handler": "admin.CronTasks",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 915,
+    "method": "GET",
+    "path": "/admin/monitor/stacktrace",
+    "handler": "admin.Stacktrace",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 916,
+    "method": "POST",
+    "path": "/admin/monitor/stacktrace/cancel/{pid}",
+    "handler": "admin.StacktraceCancel",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 917,
+    "method": "GET",
+    "path": "/admin/monitor/queue",
+    "handler": "admin.Queues",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 919,
+    "method": "GET",
+    "path": "/admin/monitor/queue/{qid}",
+    "handler": "admin.QueueManage",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 920,
+    "method": "POST",
+    "path": "/admin/monitor/queue/{qid}/set",
+    "handler": "admin.QueueSet",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 921,
+    "method": "POST",
+    "path": "/admin/monitor/queue/{qid}/remove-all-items",
+    "handler": "admin.QueueRemoveAllItems",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 923,
+    "method": "GET",
+    "path": "/admin/monitor/diagnosis",
+    "handler": "admin.MonitorDiagnosis",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 927,
+    "method": "GET",
+    "path": "/admin/users",
+    "handler": "admin.Users",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 928,
+    "method": "GET",
+    "path": "/admin/users/new",
+    "handler": "admin.NewUser",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 928,
+    "method": "POST",
+    "path": "/admin/users/new",
+    "handler": "admin.NewUserPost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 929,
+    "method": "GET",
+    "path": "/admin/users/{userid}",
+    "handler": "admin.ViewUser",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 930,
+    "method": "GET",
+    "path": "/admin/users/{userid}/edit",
+    "handler": "admin.EditUser",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 930,
+    "method": "POST",
+    "path": "/admin/users/{userid}/edit",
+    "handler": "admin.EditUserPost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 931,
+    "method": "POST",
+    "path": "/admin/users/{userid}/delete",
+    "handler": "admin.DeleteUser",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 932,
+    "method": "POST",
+    "path": "/admin/users/{userid}/avatar",
+    "handler": "admin.AvatarPost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 933,
+    "method": "POST",
+    "path": "/admin/users/{userid}/avatar/delete",
+    "handler": "admin.DeleteAvatar",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 937,
+    "method": "GET",
+    "path": "/admin/emails",
+    "handler": "admin.Emails",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 938,
+    "method": "POST",
+    "path": "/admin/emails/activate",
+    "handler": "admin.ActivateEmail",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 939,
+    "method": "POST",
+    "path": "/admin/emails/delete",
+    "handler": "admin.DeleteEmail",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 943,
+    "method": "GET",
+    "path": "/admin/orgs",
+    "handler": "admin.Organizations",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 947,
+    "method": "GET",
+    "path": "/admin/repos",
+    "handler": "admin.Repos",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 948,
+    "method": "GET",
+    "path": "/admin/repos/unadopted",
+    "handler": "admin.UnadoptedRepos",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 948,
+    "method": "POST",
+    "path": "/admin/repos/unadopted",
+    "handler": "admin.AdoptOrDeleteRepository",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 949,
+    "method": "POST",
+    "path": "/admin/repos/delete",
+    "handler": "admin.DeleteRepo",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 953,
+    "method": "GET",
+    "path": "/admin/packages",
+    "handler": "admin.Packages",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 954,
+    "method": "POST",
+    "path": "/admin/packages/delete",
+    "handler": "admin.DeletePackageVersion",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 955,
+    "method": "POST",
+    "path": "/admin/packages/cleanup",
+    "handler": "admin.CleanupExpiredData",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 959,
+    "method": "GET",
+    "path": "/admin/hooks",
+    "handler": "admin.DefaultOrSystemWebhooks",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 960,
+    "method": "POST",
+    "path": "/admin/hooks/delete",
+    "handler": "admin.DeleteDefaultOrSystemWebhook",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 962,
+    "method": "GET",
+    "path": "/admin/hooks/{id}",
+    "handler": "repo_setting.WebhookEdit",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 963,
+    "method": "POST",
+    "path": "/admin/hooks/{id}",
+    "handler": "repo_setting.WebhookUpdate",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 964,
+    "method": "POST",
+    "path": "/admin/hooks/{id}/replay/{uuid}",
+    "handler": "repo_setting.WebhookReplay",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 969,
+    "method": "GET",
+    "path": "/admin/{configType:default-hooks|system-hooks}/{type}/new",
+    "handler": "repo_setting.WebhookNew",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 970,
+    "method": "POST",
+    "path": "/admin/{configType:default-hooks|system-hooks}/{type}/new",
+    "handler": "repo_setting.WebhookCreate",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 974,
+    "method": "GET",
+    "path": "/admin/auths",
+    "handler": "admin.Authentications",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 975,
+    "method": "GET",
+    "path": "/admin/auths/new",
+    "handler": "admin.NewAuthSource",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 975,
+    "method": "POST",
+    "path": "/admin/auths/new",
+    "handler": "admin.NewAuthSourcePost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 976,
+    "method": "GET",
+    "path": "/admin/auths/{authid}",
+    "handler": "admin.EditAuthSource",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 977,
+    "method": "POST",
+    "path": "/admin/auths/{authid}",
+    "handler": "admin.EditAuthSourcePost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 978,
+    "method": "POST",
+    "path": "/admin/auths/{authid}/delete",
+    "handler": "admin.DeleteAuthSource",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 982,
+    "method": "GET",
+    "path": "/admin/notices",
+    "handler": "admin.Notices",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 983,
+    "method": "POST",
+    "path": "/admin/notices/delete",
+    "handler": "admin.DeleteNotices",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 984,
+    "method": "POST",
+    "path": "/admin/notices/empty",
+    "handler": "admin.EmptyNotices",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 988,
+    "method": "GET",
+    "path": "/admin/applications",
+    "handler": "admin.Applications",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 989,
+    "method": "POST",
+    "path": "/admin/applications/oauth2",
+    "handler": "admin.ApplicationsPost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 991,
+    "method": "GET",
+    "path": "/admin/applications/oauth2/{id}",
+    "handler": "admin.EditApplication",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 991,
+    "method": "POST",
+    "path": "/admin/applications/oauth2/{id}",
+    "handler": "admin.EditApplicationPost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 992,
+    "method": "POST",
+    "path": "/admin/applications/oauth2/{id}/regenerate_secret",
+    "handler": "admin.ApplicationsRegenerateSecret",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 993,
+    "method": "POST",
+    "path": "/admin/applications/oauth2/{id}/delete",
+    "handler": "admin.DeleteApplication",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 998,
+    "method": "GET",
+    "path": "/admin/actions",
+    "handler": "admin.RedirectToDefaultSetting",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 623,
+    "method": "GET",
+    "path": "/admin/actions/runners",
+    "handler": "shared_actions.RunnersList",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 625,
+    "method": "GET",
+    "path": "/admin/actions/runners/new",
+    "handler": "shared_actions.RunnerCreate",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 626,
+    "method": "POST",
+    "path": "/admin/actions/runners/new",
+    "handler": "shared_actions.RunnerCreatePost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 627,
+    "method": "GET",
+    "path": "/admin/actions/runners/{runnerid}",
+    "handler": "shared_actions.RunnerDetails",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 629,
+    "method": "GET",
+    "path": "/admin/actions/runners/{runnerid}/edit",
+    "handler": "shared_actions.RunnerEdit",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 630,
+    "method": "POST",
+    "path": "/admin/actions/runners/{runnerid}/edit",
+    "handler": "shared_actions.RunnerEditPost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 631,
+    "method": "POST",
+    "path": "/admin/actions/runners/{runnerid}/delete",
+    "handler": "shared_actions.RunnerDeletePost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 632,
+    "method": "GET",
+    "path": "/admin/actions/runners/reset_registration_token",
+    "handler": "shared_actions.RunnerResetRegistrationToken",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 605,
+    "method": "GET",
+    "path": "/admin/actions/variables",
+    "handler": "repo_setting.Variables",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 606,
+    "method": "POST",
+    "path": "/admin/actions/variables/new",
+    "handler": "repo_setting.VariableCreate",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 607,
+    "method": "POST",
+    "path": "/admin/actions/variables/{variable_id}/edit",
+    "handler": "repo_setting.VariableUpdate",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 608,
+    "method": "POST",
+    "path": "/admin/actions/variables/{variable_id}/delete",
+    "handler": "repo_setting.VariableDelete",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1005,
+    "method": "GET",
+    "path": "/admin/moderation/reports",
+    "handler": "admin.AbuseReports",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1006,
+    "method": "GET",
+    "path": "/admin/moderation/reports/type/{type:1|2|3|4}/id/{id}",
+    "handler": "admin.AbuseReportDetails",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1008,
+    "method": "POST",
+    "path": "/admin/abuse_reports/act",
+    "handler": "admin.PerformAction",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1013,
+    "method": "GET",
+    "path": "/admin/federation/hosts",
+    "handler": "admin.FederationHosts",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1014,
+    "method": "GET",
+    "path": "/admin/federation/users",
+    "handler": "admin.FederationUsers",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1015,
+    "method": "GET",
+    "path": "/admin/federation/hosts/{id}",
+    "handler": "admin.FederationHost",
+    "category": "admin"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1022,
+    "method": "GET",
+    "path": "/{username}",
+    "handler": "user.UsernameSubRoute",
+    "category": "user_profile"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1025,
+    "method": "POST",
+    "path": "/{username}",
+    "handler": "user.Action",
+    "category": "user_profile"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1062,
+    "method": "GET",
+    "path": "/org/{org}/members",
+    "handler": "org.Members",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1068,
+    "method": "GET",
+    "path": "/org/create",
+    "handler": "org.Create",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1069,
+    "method": "POST",
+    "path": "/org/create",
+    "handler": "org.CreatePost",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1073,
+    "method": "GET",
+    "path": "/org/invite/{token}",
+    "handler": "org.TeamInvite",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1074,
+    "method": "POST",
+    "path": "/org/invite/{token}",
+    "handler": "org.TeamInvitePost",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1075,
+    "method": "POST",
+    "path": "/org/invite/{token}/decline",
+    "handler": "org.DeclineTeamInvite",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1079,
+    "method": "GET",
+    "path": "/org/{org}/dashboard",
+    "handler": "user.Dashboard",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1080,
+    "method": "GET",
+    "path": "/org/{org}/dashboard/{team}",
+    "handler": "user.Dashboard",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1081,
+    "method": "GET",
+    "path": "/org/{org}/issues",
+    "handler": "user.Issues",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1082,
+    "method": "GET",
+    "path": "/org/{org}/issues/{team}",
+    "handler": "user.Issues",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1083,
+    "method": "GET",
+    "path": "/org/{org}/pulls",
+    "handler": "user.Pulls",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1084,
+    "method": "GET",
+    "path": "/org/{org}/pulls/{team}",
+    "handler": "user.Pulls",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1085,
+    "method": "GET",
+    "path": "/org/{org}/milestones",
+    "handler": "user.Milestones",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1086,
+    "method": "GET",
+    "path": "/org/{org}/milestones/{team}",
+    "handler": "user.Milestones",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1087,
+    "method": "POST",
+    "path": "/org/{org}/members/action/{action}",
+    "handler": "org.MembersAction",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1088,
+    "method": "GET",
+    "path": "/org/{org}/teams",
+    "handler": "org.Teams",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1092,
+    "method": "GET",
+    "path": "/org/{org}/teams/{team}",
+    "handler": "org.TeamMembers",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1093,
+    "method": "GET",
+    "path": "/org/{org}/teams/{team}/repositories",
+    "handler": "org.TeamRepositories",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1094,
+    "method": "POST",
+    "path": "/org/{org}/teams/{team}/action/{action}",
+    "handler": "org.TeamsAction",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1095,
+    "method": "POST",
+    "path": "/org/{org}/teams/{team}/action/repo/{action}",
+    "handler": "org.TeamsRepoAction",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1100,
+    "method": "GET",
+    "path": "/org/{org}/teams/-/search",
+    "handler": "org.SearchTeam",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1105,
+    "method": "GET",
+    "path": "/org/{org}/teams/new",
+    "handler": "org.NewTeam",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1106,
+    "method": "POST",
+    "path": "/org/{org}/teams/new",
+    "handler": "org.NewTeamPost",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1107,
+    "method": "GET",
+    "path": "/org/{org}/teams/{team}/edit",
+    "handler": "org.EditTeam",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1108,
+    "method": "POST",
+    "path": "/org/{org}/teams/{team}/edit",
+    "handler": "org.EditTeamPost",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1109,
+    "method": "POST",
+    "path": "/org/{org}/teams/{team}/delete",
+    "handler": "org.DeleteTeam",
+    "category": "org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1112,
+    "method": "GET",
+    "path": "/org/{org}/settings",
+    "handler": "org.Settings",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1113,
+    "method": "POST",
+    "path": "/org/{org}/settings",
+    "handler": "org.SettingsPost",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1114,
+    "method": "POST",
+    "path": "/org/{org}/settings/avatar",
+    "handler": "org.SettingsAvatar",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1115,
+    "method": "POST",
+    "path": "/org/{org}/settings/avatar/delete",
+    "handler": "org.SettingsDeleteAvatar",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1117,
+    "method": "GET",
+    "path": "/org/{org}/settings/applications",
+    "handler": "org.Applications",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1118,
+    "method": "POST",
+    "path": "/org/{org}/settings/applications/oauth2",
+    "handler": "org.OAuthApplicationsPost",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1120,
+    "method": "GET",
+    "path": "/org/{org}/settings/applications/oauth2/{id}",
+    "handler": "org.OAuth2ApplicationShow",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1120,
+    "method": "POST",
+    "path": "/org/{org}/settings/applications/oauth2/{id}",
+    "handler": "org.OAuth2ApplicationEdit",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1121,
+    "method": "POST",
+    "path": "/org/{org}/settings/applications/oauth2/{id}/regenerate_secret",
+    "handler": "org.OAuthApplicationsRegenerateSecret",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1122,
+    "method": "POST",
+    "path": "/org/{org}/settings/applications/oauth2/{id}/delete",
+    "handler": "org.DeleteOAuth2Application",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1127,
+    "method": "GET",
+    "path": "/org/{org}/settings/hooks",
+    "handler": "org.Webhooks",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1128,
+    "method": "POST",
+    "path": "/org/{org}/settings/hooks/delete",
+    "handler": "org.DeleteWebhook",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1129,
+    "method": "GET",
+    "path": "/org/{org}/settings/hooks/{type}/new",
+    "handler": "repo_setting.WebhookNew",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1130,
+    "method": "POST",
+    "path": "/org/{org}/settings/hooks/{type}/new",
+    "handler": "repo_setting.WebhookCreate",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1132,
+    "method": "GET",
+    "path": "/org/{org}/settings/hooks/{id}",
+    "handler": "repo_setting.WebhookEdit",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1133,
+    "method": "POST",
+    "path": "/org/{org}/settings/hooks/{id}",
+    "handler": "repo_setting.WebhookUpdate",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1134,
+    "method": "POST",
+    "path": "/org/{org}/settings/hooks/{id}/replay/{uuid}",
+    "handler": "repo_setting.WebhookReplay",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1139,
+    "method": "GET",
+    "path": "/org/{org}/settings/labels",
+    "handler": "org.Labels",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1140,
+    "method": "POST",
+    "path": "/org/{org}/settings/labels/new",
+    "handler": "org.NewLabel",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1141,
+    "method": "POST",
+    "path": "/org/{org}/settings/labels/edit",
+    "handler": "org.UpdateLabel",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1142,
+    "method": "POST",
+    "path": "/org/{org}/settings/labels/delete",
+    "handler": "org.DeleteLabel",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1143,
+    "method": "POST",
+    "path": "/org/{org}/settings/labels/initialize",
+    "handler": "org.InitializeLabels",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1146,
+    "method": "GET",
+    "path": "/org/{org}/settings/repos",
+    "handler": "org_setting.Repos",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1149,
+    "method": "GET",
+    "path": "/org/{org}/settings/actions",
+    "handler": "org_setting.RedirectToDefaultSetting",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 623,
+    "method": "GET",
+    "path": "/org/{org}/settings/actions/runners",
+    "handler": "shared_actions.RunnersList",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 625,
+    "method": "GET",
+    "path": "/org/{org}/settings/actions/runners/new",
+    "handler": "shared_actions.RunnerCreate",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 626,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/runners/new",
+    "handler": "shared_actions.RunnerCreatePost",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 627,
+    "method": "GET",
+    "path": "/org/{org}/settings/actions/runners/{runnerid}",
+    "handler": "shared_actions.RunnerDetails",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 629,
+    "method": "GET",
+    "path": "/org/{org}/settings/actions/runners/{runnerid}/edit",
+    "handler": "shared_actions.RunnerEdit",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 630,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/runners/{runnerid}/edit",
+    "handler": "shared_actions.RunnerEditPost",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 631,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/runners/{runnerid}/delete",
+    "handler": "shared_actions.RunnerDeletePost",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 632,
+    "method": "GET",
+    "path": "/org/{org}/settings/actions/runners/reset_registration_token",
+    "handler": "shared_actions.RunnerResetRegistrationToken",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 614,
+    "method": "GET",
+    "path": "/org/{org}/settings/actions/secrets",
+    "handler": "repo_setting.Secrets",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 615,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/secrets",
+    "handler": "repo_setting.SecretsCreatePost",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 616,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/secrets/{secret_id}/edit",
+    "handler": "repo_setting.SecretsEditPost",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 617,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/secrets/{secret_id}/delete",
+    "handler": "repo_setting.SecretsDeletePost",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 605,
+    "method": "GET",
+    "path": "/org/{org}/settings/actions/variables",
+    "handler": "repo_setting.Variables",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 606,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/variables/new",
+    "handler": "repo_setting.VariableCreate",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 607,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/variables/{variable_id}/edit",
+    "handler": "repo_setting.VariableUpdate",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 608,
+    "method": "POST",
+    "path": "/org/{org}/settings/actions/variables/{variable_id}/delete",
+    "handler": "repo_setting.VariableDelete",
+    "category": "org_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1155,
+    "method": "GET",
+    "path": "/org/{org}/settings/delete",
+    "handler": "org.SettingsDelete",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1155,
+    "method": "POST",
+    "path": "/org/{org}/settings/delete",
+    "handler": "org.SettingsDelete",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1158,
+    "method": "GET",
+    "path": "/org/{org}/settings/blocked_users",
+    "handler": "org_setting.BlockedUsers",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1159,
+    "method": "POST",
+    "path": "/org/{org}/settings/blocked_users/block",
+    "handler": "org_setting.BlockedUsersBlock",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1160,
+    "method": "POST",
+    "path": "/org/{org}/settings/blocked_users/unblock",
+    "handler": "org_setting.BlockedUsersUnblock",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1162,
+    "method": "GET",
+    "path": "/org/{org}/settings/storage_overview",
+    "handler": "org_setting.StorageOverview",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1165,
+    "method": "GET",
+    "path": "/org/{org}/settings/packages",
+    "handler": "org.Packages",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1168,
+    "method": "GET",
+    "path": "/org/{org}/settings/packages/rules/add",
+    "handler": "org.PackagesRuleAdd",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1169,
+    "method": "POST",
+    "path": "/org/{org}/settings/packages/rules/add",
+    "handler": "org.PackagesRuleAddPost",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1172,
+    "method": "GET",
+    "path": "/org/{org}/settings/packages/rules/{id}",
+    "handler": "org.PackagesRuleEdit",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1173,
+    "method": "POST",
+    "path": "/org/{org}/settings/packages/rules/{id}",
+    "handler": "org.PackagesRuleEditPost",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1174,
+    "method": "GET",
+    "path": "/org/{org}/settings/packages/rules/{id}/preview",
+    "handler": "org.PackagesRulePreview",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1178,
+    "method": "POST",
+    "path": "/org/{org}/settings/packages/cargo/initialize",
+    "handler": "org.InitializeCargoIndex",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1179,
+    "method": "POST",
+    "path": "/org/{org}/settings/packages/cargo/rebuild",
+    "handler": "org.RebuildCargoIndex",
+    "category": "org_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1189,
+    "method": "GET",
+    "path": "/repo/create",
+    "handler": "repo.Create",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1190,
+    "method": "POST",
+    "path": "/repo/create",
+    "handler": "repo.CreatePost",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1191,
+    "method": "GET",
+    "path": "/repo/migrate",
+    "handler": "repo.Migrate",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1192,
+    "method": "POST",
+    "path": "/repo/migrate",
+    "handler": "repo.MigratePost",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1194,
+    "method": "GET",
+    "path": "/repo/fork/{repoid}",
+    "handler": "repo.ForkByID",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1196,
+    "method": "GET",
+    "path": "/repo/search",
+    "handler": "repo.SearchRepo",
+    "category": "explore"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1202,
+    "method": "GET",
+    "path": "/{username}/-/packages",
+    "handler": "user.ListPackages",
+    "category": "user_profile_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1204,
+    "method": "GET",
+    "path": "/{username}/-/packages/{type}/{name}",
+    "handler": "user.RedirectToLastVersion",
+    "category": "user_profile_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1205,
+    "method": "GET",
+    "path": "/{username}/-/packages/{type}/{name}/versions",
+    "handler": "user.ListPackageVersions",
+    "category": "user_profile_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1207,
+    "method": "GET",
+    "path": "/{username}/-/packages/{type}/{name}/{version}",
+    "handler": "user.ViewPackageVersion",
+    "category": "user_profile_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1208,
+    "method": "GET",
+    "path": "/{username}/-/packages/{type}/{name}/{version}/files/{fileid}",
+    "handler": "user.DownloadPackageFile",
+    "category": "user_profile_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1210,
+    "method": "GET",
+    "path": "/{username}/-/packages/{type}/{name}/{version}/settings",
+    "handler": "user.PackageSettings",
+    "category": "user_profile_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1211,
+    "method": "POST",
+    "path": "/{username}/-/packages/{type}/{name}/{version}/settings",
+    "handler": "user.PackageSettingsPost",
+    "category": "user_profile_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1220,
+    "method": "GET",
+    "path": "/{username}/-/projects",
+    "handler": "org.Projects",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1221,
+    "method": "GET",
+    "path": "/{username}/-/projects/{id}",
+    "handler": "org.ViewProject",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1224,
+    "method": "GET",
+    "path": "/{username}/-/projects/new",
+    "handler": "org.RenderNewProject",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1225,
+    "method": "POST",
+    "path": "/{username}/-/projects/new",
+    "handler": "org.CreateProject",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1227,
+    "method": "POST",
+    "path": "/{username}/-/projects/{id}",
+    "handler": "org.CreateColumnInProject",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1228,
+    "method": "POST",
+    "path": "/{username}/-/projects/{id}/move",
+    "handler": "project.MoveColumns",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1229,
+    "method": "POST",
+    "path": "/{username}/-/projects/{id}/delete",
+    "handler": "org.DeleteProject",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1231,
+    "method": "GET",
+    "path": "/{username}/-/projects/{id}/edit",
+    "handler": "org.RenderEditProject",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1232,
+    "method": "POST",
+    "path": "/{username}/-/projects/{id}/edit",
+    "handler": "org.EditProjectPost",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1233,
+    "method": "POST",
+    "path": "/{username}/-/projects/{id}/{action:open|close}",
+    "handler": "org.ChangeProjectStatus",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1236,
+    "method": "PUT",
+    "path": "/{username}/-/projects/{id}/{columnID}",
+    "handler": "org.EditProjectColumn",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1237,
+    "method": "DELETE",
+    "path": "/{username}/-/projects/{id}/{columnID}",
+    "handler": "org.DeleteProjectColumn",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1238,
+    "method": "POST",
+    "path": "/{username}/-/projects/{id}/{columnID}/default",
+    "handler": "org.SetDefaultProjectColumn",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1240,
+    "method": "POST",
+    "path": "/{username}/-/projects/{id}/{columnID}/move",
+    "handler": "org.MoveIssues",
+    "category": "projects_org"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1252,
+    "method": "GET",
+    "path": "/{username}/-/code",
+    "handler": "user.CodeSearch",
+    "category": "user_profile_aux"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1259,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings",
+    "handler": "repo_setting.Settings",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1260,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings",
+    "handler": "repo_setting.SettingsPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1262,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/units",
+    "handler": "repo_setting.Units",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1263,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/units",
+    "handler": "repo_setting.UnitsPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1264,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/avatar",
+    "handler": "repo_setting.SettingsAvatar",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1265,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/avatar/delete",
+    "handler": "repo_setting.SettingsDeleteAvatar",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1268,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/collaboration",
+    "handler": "repo_setting.Collaboration",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1268,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/collaboration",
+    "handler": "repo_setting.CollaborationPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1269,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/collaboration/access_mode",
+    "handler": "repo_setting.ChangeCollaborationAccessMode",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1270,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/collaboration/delete",
+    "handler": "repo_setting.DeleteCollaboration",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1272,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/collaboration/team",
+    "handler": "repo_setting.AddTeamPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1273,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/collaboration/team/delete",
+    "handler": "repo_setting.DeleteTeam",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1278,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/branches",
+    "handler": "repo_setting.SetDefaultBranchPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1282,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/branches",
+    "handler": "repo_setting.ProtectedBranchRules",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1283,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/branches/edit",
+    "handler": "repo_setting.SettingsProtectedBranch",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1284,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/branches/edit",
+    "handler": "repo_setting.SettingsProtectedBranchPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1285,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/branches/{id}/delete",
+    "handler": "repo_setting.DeleteProtectedBranchRulePost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1288,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/rename_branch",
+    "handler": "repo_setting.RenameBranchPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1291,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/tags",
+    "handler": "repo_setting.ProtectedTags",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1292,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/tags",
+    "handler": "repo_setting.NewProtectedTagPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1293,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/tags/delete",
+    "handler": "repo_setting.DeleteProtectedTagPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1294,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/tags/{id}",
+    "handler": "repo_setting.EditProtectedTag",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1295,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/tags/{id}",
+    "handler": "repo_setting.EditProtectedTagPost",
+    "category": "repo_settings"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1299,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/hooks/git",
+    "handler": "repo_setting.GitHooks",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1300,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/hooks/git/{name}",
+    "handler": "repo_setting.GitHooksEdit",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1301,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/hooks/git/{name}",
+    "handler": "repo_setting.GitHooksEditPost",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1305,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/hooks",
+    "handler": "repo_setting.WebhookList",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1306,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/hooks/delete",
+    "handler": "repo_setting.WebhookDelete",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1307,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/hooks/{type}/new",
+    "handler": "repo_setting.WebhookNew",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1308,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/hooks/{type}/new",
+    "handler": "repo_setting.WebhookCreate",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1310,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/hooks/{id}",
+    "handler": "repo_setting.WebhookEdit",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1311,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/hooks/{id}",
+    "handler": "repo_setting.WebhookUpdate",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1312,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/hooks/{id}/test",
+    "handler": "repo_setting.WebhookTest",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1313,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/hooks/{id}/replay/{uuid}",
+    "handler": "repo_setting.WebhookReplay",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1318,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/keys",
+    "handler": "repo_setting.DeployKeys",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1319,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/keys",
+    "handler": "repo_setting.DeployKeysPost",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1320,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/keys/delete",
+    "handler": "repo_setting.DeleteDeployKey",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1324,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/lfs",
+    "handler": "repo_setting.LFSFiles",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1325,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/lfs/show/{oid}",
+    "handler": "repo_setting.LFSFileGet",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1326,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/lfs/delete/{oid}",
+    "handler": "repo_setting.LFSDelete",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1327,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/lfs/pointers",
+    "handler": "repo_setting.LFSPointerFiles",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1328,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/lfs/pointers/associate",
+    "handler": "repo_setting.LFSAutoAssociate",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1329,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/lfs/find",
+    "handler": "repo_setting.LFSFileFind",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1331,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/lfs/locks",
+    "handler": "repo_setting.LFSLocks",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1332,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/lfs/locks",
+    "handler": "repo_setting.LFSLockFile",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1333,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/lfs/locks/{lid}/unlock",
+    "handler": "repo_setting.LFSUnlock",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1337,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/actions",
+    "handler": "shared_actions.RedirectToDefaultSetting",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 623,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/actions/runners",
+    "handler": "shared_actions.RunnersList",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 625,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/actions/runners/new",
+    "handler": "shared_actions.RunnerCreate",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 626,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/runners/new",
+    "handler": "shared_actions.RunnerCreatePost",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 627,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/actions/runners/{runnerid}",
+    "handler": "shared_actions.RunnerDetails",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 629,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/actions/runners/{runnerid}/edit",
+    "handler": "shared_actions.RunnerEdit",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 630,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/runners/{runnerid}/edit",
+    "handler": "shared_actions.RunnerEditPost",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 631,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/runners/{runnerid}/delete",
+    "handler": "shared_actions.RunnerDeletePost",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 632,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/actions/runners/reset_registration_token",
+    "handler": "shared_actions.RunnerResetRegistrationToken",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 614,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/actions/secrets",
+    "handler": "repo_setting.Secrets",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 615,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/secrets",
+    "handler": "repo_setting.SecretsCreatePost",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 616,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/secrets/{secret_id}/edit",
+    "handler": "repo_setting.SecretsEditPost",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 617,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/secrets/{secret_id}/delete",
+    "handler": "repo_setting.SecretsDeletePost",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 605,
+    "method": "GET",
+    "path": "/{username}/{reponame}/settings/actions/variables",
+    "handler": "repo_setting.Variables",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 606,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/variables/new",
+    "handler": "repo_setting.VariableCreate",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 607,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/variables/{variable_id}/edit",
+    "handler": "repo_setting.VariableUpdate",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 608,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/actions/variables/{variable_id}/delete",
+    "handler": "repo_setting.VariableDelete",
+    "category": "repo_settings_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1344,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/migrate/retry",
+    "handler": "repo.MigrateRetryPost",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1345,
+    "method": "POST",
+    "path": "/{username}/{reponame}/settings/migrate/cancel",
+    "handler": "repo.MigrateCancelPost",
+    "category": "repo_settings_integrations"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1351,
+    "method": "POST",
+    "path": "/{username}/{reponame}/action/watch/select",
+    "handler": "repo.ActionWatch",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1352,
+    "method": "POST",
+    "path": "/{username}/{reponame}/action/watch",
+    "handler": "repo.ActionWatchConst(repo_model.WatchAllSelection)",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1353,
+    "method": "POST",
+    "path": "/{username}/{reponame}/action/unwatch",
+    "handler": "repo.ActionWatchConst(repo_model.WatchNoneSelection)",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1354,
+    "method": "POST",
+    "path": "/{username}/{reponame}/action/accept_transfer",
+    "handler": "repo.ActionTransfer(true)",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1355,
+    "method": "POST",
+    "path": "/{username}/{reponame}/action/reject_transfer",
+    "handler": "repo.ActionTransfer(false)",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1357,
+    "method": "POST",
+    "path": "/{username}/{reponame}/action/star",
+    "handler": "repo.ActionStar(true)",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1358,
+    "method": "POST",
+    "path": "/{username}/{reponame}/action/unstar",
+    "handler": "repo.ActionStar(false)",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1365,
+    "method": "GET",
+    "path": "/{username}/{reponame}/milestone/{id}",
+    "handler": "repo.MilestoneIssuesAndPulls",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1367,
+    "method": "GET",
+    "path": "/{username}/{reponame}/find/*",
+    "handler": "repo.FindFiles",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1369,
+    "method": "GET",
+    "path": "/{username}/{reponame}/tree-list/branch/*",
+    "handler": "repo.TreeList",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1370,
+    "method": "GET",
+    "path": "/{username}/{reponame}/tree-list/tag/*",
+    "handler": "repo.TreeList",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1371,
+    "method": "GET",
+    "path": "/{username}/{reponame}/tree-list/commit/*",
+    "handler": "repo.TreeList",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1373,
+    "method": "GET",
+    "path": "/{username}/{reponame}/compare",
+    "handler": "repo.CompareDiff",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1375,
+    "method": "GET",
+    "path": "/{username}/{reponame}/compare/*",
+    "handler": "repo.CompareDiff",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1376,
+    "method": "POST",
+    "path": "/{username}/{reponame}/compare/*",
+    "handler": "repo.CompareAndPullRequestPost",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1379,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/info",
+    "handler": "repo.GetIssueInfo",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1380,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/summary-card",
+    "handler": "repo.DrawIssueSummaryCard",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1384,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}.rss",
+    "handler": "repo.IssueFeedRSS",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1385,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}.atom",
+    "handler": "repo.IssueFeedAtom",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1388,
+    "method": "GET",
+    "path": "/{username}/{reponame}/issues/{index}.rss",
+    "handler": "repo.IssueFeedRSS",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1389,
+    "method": "GET",
+    "path": "/{username}/{reponame}/issues/{index}.atom",
+    "handler": "repo.IssueFeedAtom",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1391,
+    "method": "GET",
+    "path": "/{username}/{reponame}/-/summary-card",
+    "handler": "repo.DrawRepoSummaryCard",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1397,
+    "method": "GET",
+    "path": "/{username}/{reponame}/fork",
+    "handler": "repo.Fork",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1398,
+    "method": "POST",
+    "path": "/{username}/{reponame}/fork",
+    "handler": "repo.ForkPost",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1402,
+    "method": "GET",
+    "path": "/{username}/{reponame}/issues/new",
+    "handler": "repo.NewIssue",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1403,
+    "method": "POST",
+    "path": "/{username}/{reponame}/issues/new",
+    "handler": "repo.NewIssuePost",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1404,
+    "method": "GET",
+    "path": "/{username}/{reponame}/issues/new/choose",
+    "handler": "repo.NewIssueChooseTemplate",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1406,
+    "method": "GET",
+    "path": "/{username}/{reponame}/issues/search",
+    "handler": "repo.ListIssues",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1412,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/title",
+    "handler": "repo.UpdateIssueTitle",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1413,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/action-user-trust",
+    "handler": "repo.UpdateTrustWithPullRequestActions",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1414,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/content",
+    "handler": "repo.UpdateIssueContent",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1415,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/deadline",
+    "handler": "repo.UpdateIssueDeadline",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1416,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/watch",
+    "handler": "repo.IssueWatch",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1417,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/ref",
+    "handler": "repo.UpdateIssueRef",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1418,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/pin",
+    "handler": "repo.IssuePinOrUnpin",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1419,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/viewed-files",
+    "handler": "repo.UpdateViewedFiles",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1421,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/dependency/add",
+    "handler": "repo.AddDependency",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1422,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/dependency/delete",
+    "handler": "repo.RemoveDependency",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1424,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/comments",
+    "handler": "repo.NewComment",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1426,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/times/add",
+    "handler": "repo.AddTimeManually",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1427,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/times/{timeid}/delete",
+    "handler": "repo.DeleteTime",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1429,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/times/stopwatch/toggle",
+    "handler": "repo.IssueStopwatch",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1430,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/times/stopwatch/cancel",
+    "handler": "repo.CancelStopwatch",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1433,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/reactions/{action}",
+    "handler": "repo.ChangeIssueReaction",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1434,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/lock",
+    "handler": "repo.LockIssue",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1435,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/unlock",
+    "handler": "repo.UnlockIssue",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1436,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/delete",
+    "handler": "repo.DeleteIssue",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1439,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/attachments",
+    "handler": "repo.GetIssueAttachments",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1440,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/attachments/{uuid}",
+    "handler": "repo.GetAttachment",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1443,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/content-history/soft-delete",
+    "handler": "repo.SoftDeleteContentHistory",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1446,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/labels",
+    "handler": "repo.UpdateIssueLabel",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1447,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/milestone",
+    "handler": "repo.UpdateIssueMilestone",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1448,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/projects",
+    "handler": "repo.UpdateIssueProject",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1449,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/assignee",
+    "handler": "repo.UpdateIssueAssignee",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1450,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/request_review",
+    "handler": "repo.UpdatePullReviewRequest",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1451,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/dismiss_review",
+    "handler": "repo.DismissReview",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1452,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/status",
+    "handler": "repo.UpdateIssueStatus",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1453,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/delete",
+    "handler": "repo.BatchDeleteIssues",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1454,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/resolve_conversation",
+    "handler": "repo.UpdateResolveConversation",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1455,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/attachments",
+    "handler": "repo.UploadIssueAttachment",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1456,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/attachments/remove",
+    "handler": "repo.DeleteAttachment",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1457,
+    "method": "DELETE",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/unpin/{index}",
+    "handler": "repo.IssueUnpin",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1458,
+    "method": "POST",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/move_pin",
+    "handler": "repo.IssuePinMove",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1461,
+    "method": "POST",
+    "path": "/{username}/{reponame}/comments/{id}",
+    "handler": "repo.UpdateCommentContent",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1462,
+    "method": "POST",
+    "path": "/{username}/{reponame}/comments/{id}/delete",
+    "handler": "repo.DeleteComment",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1463,
+    "method": "POST",
+    "path": "/{username}/{reponame}/comments/{id}/reactions/{action}",
+    "handler": "repo.ChangeCommentReaction",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1466,
+    "method": "GET",
+    "path": "/{username}/{reponame}/comments/{id}/attachments",
+    "handler": "repo.GetCommentAttachments",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1468,
+    "method": "POST",
+    "path": "/{username}/{reponame}/markup",
+    "handler": "misc.Markup",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1470,
+    "method": "POST",
+    "path": "/{username}/{reponame}/labels/new",
+    "handler": "repo.NewLabel",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1471,
+    "method": "POST",
+    "path": "/{username}/{reponame}/labels/edit",
+    "handler": "repo.UpdateLabel",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1472,
+    "method": "POST",
+    "path": "/{username}/{reponame}/labels/delete",
+    "handler": "repo.DeleteLabel",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1473,
+    "method": "POST",
+    "path": "/{username}/{reponame}/labels/initialize",
+    "handler": "repo.InitializeLabels",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1476,
+    "method": "GET",
+    "path": "/{username}/{reponame}/milestones/new",
+    "handler": "repo.NewMilestone",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1477,
+    "method": "POST",
+    "path": "/{username}/{reponame}/milestones/new",
+    "handler": "repo.NewMilestonePost",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1478,
+    "method": "GET",
+    "path": "/{username}/{reponame}/milestones/{id}/edit",
+    "handler": "repo.EditMilestone",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1479,
+    "method": "POST",
+    "path": "/{username}/{reponame}/milestones/{id}/edit",
+    "handler": "repo.EditMilestonePost",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1480,
+    "method": "POST",
+    "path": "/{username}/{reponame}/milestones/{id}/{action}",
+    "handler": "repo.ChangeMilestoneStatus",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1481,
+    "method": "POST",
+    "path": "/{username}/{reponame}/milestones/delete",
+    "handler": "repo.DeleteMilestone",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1484,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pull/{index}/target_branch",
+    "handler": "repo.UpdatePullRequestTarget",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1489,
+    "method": "GET",
+    "path": "/{username}/{reponame}/_edit/*",
+    "handler": "repo.EditFile",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1490,
+    "method": "POST",
+    "path": "/{username}/{reponame}/_edit/*",
+    "handler": "repo.EditFilePost",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1491,
+    "method": "GET",
+    "path": "/{username}/{reponame}/_new/*",
+    "handler": "repo.NewFile",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1492,
+    "method": "POST",
+    "path": "/{username}/{reponame}/_new/*",
+    "handler": "repo.NewFilePost",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1493,
+    "method": "POST",
+    "path": "/{username}/{reponame}/_preview/*",
+    "handler": "repo.DiffPreviewPost",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1494,
+    "method": "GET",
+    "path": "/{username}/{reponame}/_delete/*",
+    "handler": "repo.DeleteFile",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1495,
+    "method": "POST",
+    "path": "/{username}/{reponame}/_delete/*",
+    "handler": "repo.DeleteFilePost",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1497,
+    "method": "GET",
+    "path": "/{username}/{reponame}/_upload/*",
+    "handler": "repo.UploadFile",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1498,
+    "method": "POST",
+    "path": "/{username}/{reponame}/_upload/*",
+    "handler": "repo.UploadFilePost",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1499,
+    "method": "GET",
+    "path": "/{username}/{reponame}/_diffpatch/*",
+    "handler": "repo.NewDiffPatch",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1500,
+    "method": "POST",
+    "path": "/{username}/{reponame}/_diffpatch/*",
+    "handler": "repo.NewDiffPatchPost",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1501,
+    "method": "GET",
+    "path": "/{username}/{reponame}/_cherrypick/{sha:([a-f0-9]{4,64})}/*",
+    "handler": "repo.CherryPick",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1502,
+    "method": "POST",
+    "path": "/{username}/{reponame}/_cherrypick/{sha:([a-f0-9]{4,64})}/*",
+    "handler": "repo.CherryPickPost",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1505,
+    "method": "POST",
+    "path": "/{username}/{reponame}/upload-file",
+    "handler": "repo.UploadFileToServer",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1506,
+    "method": "POST",
+    "path": "/{username}/{reponame}/upload-remove",
+    "handler": "repo.RemoveUploadFileFromServer",
+    "category": "repo_files_edit"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1512,
+    "method": "POST",
+    "path": "/{username}/{reponame}/branches/_new/branch/*",
+    "handler": "repo.CreateBranch",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1513,
+    "method": "POST",
+    "path": "/{username}/{reponame}/branches/_new/tag/*",
+    "handler": "repo.CreateBranch",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1514,
+    "method": "POST",
+    "path": "/{username}/{reponame}/branches/_new/commit/*",
+    "handler": "repo.CreateBranch",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1516,
+    "method": "POST",
+    "path": "/{username}/{reponame}/branches/delete",
+    "handler": "repo.DeleteBranchPost",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1517,
+    "method": "POST",
+    "path": "/{username}/{reponame}/branches/restore",
+    "handler": "repo.RestoreBranchPost",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1524,
+    "method": "GET",
+    "path": "/{username}/{reponame}/tags",
+    "handler": "repo.TagsList",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1525,
+    "method": "GET",
+    "path": "/{username}/{reponame}/tags/list",
+    "handler": "repo.GetTagList",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1526,
+    "method": "GET",
+    "path": "/{username}/{reponame}/tags.rss",
+    "handler": "repo.TagsListFeedRSS",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1527,
+    "method": "GET",
+    "path": "/{username}/{reponame}/tags.atom",
+    "handler": "repo.TagsListFeedAtom",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1530,
+    "method": "POST",
+    "path": "/{username}/{reponame}/tags/delete",
+    "handler": "repo.DeleteTag",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1537,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases",
+    "handler": "repo.Releases",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1538,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases/tag/*",
+    "handler": "repo.SingleRelease",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1539,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases/latest",
+    "handler": "repo.LatestRelease",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1540,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases.rss",
+    "handler": "repo.ReleasesFeedRSS",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1541,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases.atom",
+    "handler": "repo.ReleasesFeedAtom",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1542,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases/summary-card/*",
+    "handler": "repo.DrawReleaseSummaryCard",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1545,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases/attachments/{uuid}",
+    "handler": "repo.GetAttachment",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1548,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases/new",
+    "handler": "repo.NewRelease",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1549,
+    "method": "POST",
+    "path": "/{username}/{reponame}/releases/new",
+    "handler": "repo.NewReleasePost",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1550,
+    "method": "POST",
+    "path": "/{username}/{reponame}/releases/delete",
+    "handler": "repo.DeleteRelease",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1551,
+    "method": "POST",
+    "path": "/{username}/{reponame}/releases/attachments",
+    "handler": "repo.UploadReleaseAttachment",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1552,
+    "method": "POST",
+    "path": "/{username}/{reponame}/releases/attachments/remove",
+    "handler": "repo.DeleteAttachment",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1555,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases/edit/*",
+    "handler": "repo.EditRelease",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1556,
+    "method": "POST",
+    "path": "/{username}/{reponame}/releases/edit/*",
+    "handler": "repo.EditReleasePost",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1561,
+    "method": "POST",
+    "path": "/{username}/{reponame}/topics",
+    "handler": "repo.TopicsPost",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1566,
+    "method": "GET",
+    "path": "/{username}/{reponame}/issues/posters",
+    "handler": "repo.IssuePosters",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1567,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}",
+    "handler": "repo.Issues",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1568,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}",
+    "handler": "repo.ViewIssue",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1570,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/content-history/overview",
+    "handler": "repo.GetContentHistoryOverview",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1571,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/content-history/list",
+    "handler": "repo.GetContentHistoryList",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1572,
+    "method": "GET",
+    "path": "/{username}/{reponame}/{type:^(issues|pulls)$}/{index}/content-history/detail",
+    "handler": "repo.GetContentHistoryDetail",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1574,
+    "method": "GET",
+    "path": "/{username}/{reponame}/labels",
+    "handler": "repo.Labels",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1575,
+    "method": "GET",
+    "path": "/{username}/{reponame}/milestones",
+    "handler": "repo.Milestones",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1576,
+    "method": "GET",
+    "path": "/{username}/{reponame}/issues/suggestions",
+    "handler": "repo.IssueSuggestions",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1580,
+    "method": "GET",
+    "path": "/{username}/{reponame}/packages",
+    "handler": "repo.Packages",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1585,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/workflows/{workflow_name}/badge.svg",
+    "handler": "badges.GetWorkflowBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1587,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/issues.svg",
+    "handler": "badges.GetTotalIssuesBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1588,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/issues/open.svg",
+    "handler": "badges.GetOpenIssuesBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1589,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/issues/closed.svg",
+    "handler": "badges.GetClosedIssuesBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1592,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/pulls.svg",
+    "handler": "badges.GetTotalPullsBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1593,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/pulls/open.svg",
+    "handler": "badges.GetOpenPullsBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1594,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/pulls/closed.svg",
+    "handler": "badges.GetClosedPullsBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1597,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/stars.svg",
+    "handler": "badges.GetStarsBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1599,
+    "method": "GET",
+    "path": "/{username}/{reponame}/badges/release.svg",
+    "handler": "badges.GetLatestReleaseBadge",
+    "category": "repo_pages_extra"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1604,
+    "method": "GET",
+    "path": "/{username}/{reponame}/projects",
+    "handler": "repo.Projects",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1605,
+    "method": "GET",
+    "path": "/{username}/{reponame}/projects/{id}",
+    "handler": "repo.ViewProject",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1607,
+    "method": "GET",
+    "path": "/{username}/{reponame}/projects/new",
+    "handler": "repo.RenderNewProject",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1608,
+    "method": "POST",
+    "path": "/{username}/{reponame}/projects/new",
+    "handler": "repo.CreateProject",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1610,
+    "method": "POST",
+    "path": "/{username}/{reponame}/projects/{id}",
+    "handler": "repo.CreateColumnInProject",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1611,
+    "method": "POST",
+    "path": "/{username}/{reponame}/projects/{id}/move",
+    "handler": "project.MoveColumns",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1612,
+    "method": "POST",
+    "path": "/{username}/{reponame}/projects/{id}/delete",
+    "handler": "repo.DeleteProject",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1614,
+    "method": "GET",
+    "path": "/{username}/{reponame}/projects/{id}/edit",
+    "handler": "repo.RenderEditProject",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1615,
+    "method": "POST",
+    "path": "/{username}/{reponame}/projects/{id}/edit",
+    "handler": "repo.EditProjectPost",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1616,
+    "method": "POST",
+    "path": "/{username}/{reponame}/projects/{id}/{action:open|close}",
+    "handler": "repo.ChangeProjectStatus",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1619,
+    "method": "PUT",
+    "path": "/{username}/{reponame}/projects/{id}/{columnID}",
+    "handler": "repo.EditProjectColumn",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1620,
+    "method": "DELETE",
+    "path": "/{username}/{reponame}/projects/{id}/{columnID}",
+    "handler": "repo.DeleteProjectColumn",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1621,
+    "method": "POST",
+    "path": "/{username}/{reponame}/projects/{id}/{columnID}/default",
+    "handler": "repo.SetDefaultProjectColumn",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1623,
+    "method": "POST",
+    "path": "/{username}/{reponame}/projects/{id}/{columnID}/move",
+    "handler": "repo.MoveIssues",
+    "category": "projects_repo"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1630,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions",
+    "handler": "actions.List",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1631,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/disable",
+    "handler": "actions.DisableWorkflowFile",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1632,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/enable",
+    "handler": "actions.EnableWorkflowFile",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1633,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/manual",
+    "handler": "actions.ManualRunWorkflow",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1636,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/runs/latest",
+    "handler": "actions.ViewLatest",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1639,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/runs/{run}",
+    "handler": "actions.RedirectToLatestAttempt",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1640,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}",
+    "handler": "actions.ViewPost",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1643,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/runs/{run}/jobs/{job}",
+    "handler": "actions.RedirectToLatestAttempt",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1644,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}/jobs/{job}",
+    "handler": "actions.ViewPost",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1645,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}/jobs/{job}/rerun",
+    "handler": "actions.Rerun",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1648,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/runs/{run}/jobs/{job}/attempt/{attempt}",
+    "handler": "actions.View",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1649,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}/jobs/{job}/attempt/{attempt}",
+    "handler": "actions.ViewPost",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1650,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/runs/{run}/jobs/{job}/attempt/{attempt}/logs",
+    "handler": "actions.Logs",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1653,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}/cancel",
+    "handler": "actions.Cancel",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1654,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}/delete",
+    "handler": "actions.DeleteRun",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1655,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/runs/{run}/artifacts",
+    "handler": "actions.ArtifactsView",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1656,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/runs/{run}/artifacts/{artifact_name_or_id}",
+    "handler": "actions.ArtifactsDownloadView",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1657,
+    "method": "DELETE",
+    "path": "/{username}/{reponame}/actions/runs/{run}/artifacts/{artifact_name}",
+    "handler": "actions.ArtifactsDeleteView",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1658,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}/rerun",
+    "handler": "actions.Rerun",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1659,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}/prioritize",
+    "handler": "actions.PrioritizeRun",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1660,
+    "method": "POST",
+    "path": "/{username}/{reponame}/actions/runs/{run}/deprioritize",
+    "handler": "actions.DeprioritizeRun",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1665,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/workflows/{workflow_name}/badge.svg",
+    "handler": "badges.GetWorkflowBadge",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1666,
+    "method": "GET",
+    "path": "/{username}/{reponame}/actions/workflows/{workflow_name}/runs/latest",
+    "handler": "actions.ViewLatestWorkflowRun",
+    "category": "repo_actions_ci"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1672,
+    "method": "GET",
+    "path": "/{username}/{reponame}/wiki",
+    "handler": "repo.Wiki",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1673,
+    "method": "POST",
+    "path": "/{username}/{reponame}/wiki",
+    "handler": "repo.WikiPost",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1675,
+    "method": "GET",
+    "path": "/{username}/{reponame}/wiki/*",
+    "handler": "repo.Wiki",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1676,
+    "method": "POST",
+    "path": "/{username}/{reponame}/wiki/*",
+    "handler": "repo.WikiPost",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1677,
+    "method": "GET",
+    "path": "/{username}/{reponame}/wiki/commit/{sha:[a-f0-9]{4,64}}",
+    "handler": "repo.Diff",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1678,
+    "method": "GET",
+    "path": "/{username}/{reponame}/wiki/commit/{sha:[a-f0-9]{4,64}}.{ext:patch|diff}",
+    "handler": "repo.RawDiff",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1685,
+    "method": "GET",
+    "path": "/{username}/{reponame}/wiki/search",
+    "handler": "repo.WikiSearchContent",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1686,
+    "method": "GET",
+    "path": "/{username}/{reponame}/wiki/raw/*",
+    "handler": "repo.WikiRaw",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1690,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity",
+    "handler": "repo.Activity",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1691,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity/{period}",
+    "handler": "repo.Activity",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1693,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity/contributors",
+    "handler": "repo.Contributors",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1694,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity/contributors/data",
+    "handler": "repo.ContributorsData",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1697,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity/code-frequency",
+    "handler": "repo.CodeFrequency",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1698,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity/code-frequency/data",
+    "handler": "repo.CodeFrequencyData",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1701,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity/recent-commits",
+    "handler": "repo.RecentCommits",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1702,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity/recent-commits/data",
+    "handler": "repo.CodeFrequencyData",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1707,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity_author_data",
+    "handler": "repo.ActivityAuthors",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1708,
+    "method": "GET",
+    "path": "/{username}/{reponame}/activity_author_data/{period}",
+    "handler": "repo.ActivityAuthors",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1712,
+    "method": "GET",
+    "path": "/{username}/{reponame}/branches/list",
+    "handler": "repo.GetBranchesList",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1713,
+    "method": "GET",
+    "path": "/{username}/{reponame}/branches",
+    "handler": "repo.Branches",
+    "category": "repo_branches_tags"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1717,
+    "method": "GET",
+    "path": "/{username}/{reponame}/blob_excerpt/{sha}",
+    "handler": "repo.ExcerptBlob",
+    "category": "repo_wiki"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1738,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/posters",
+    "handler": "repo.PullPosters",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1740,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}",
+    "handler": "repo.ViewIssue",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1741,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}.diff",
+    "handler": "repo.DownloadPullDiff",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1742,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}.patch",
+    "handler": "repo.DownloadPullPatch",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1744,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}/commits",
+    "handler": "repo.ViewPullCommits",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1745,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}/commits/list",
+    "handler": "repo.GetPullCommits",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1747,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}/commits/{sha:[a-f0-9]{4,64}}",
+    "handler": "repo.ViewPullFilesForSingleCommit",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1748,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/commits/{sha:[a-f0-9]{4,64}}/reviews/submit",
+    "handler": "repo.SubmitReview",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1751,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/commits/{sha:([a-f0-9]{4,64})$}/notes",
+    "handler": "repo.SetCommitNotesPullRequest",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1752,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/commits/{sha:([a-f0-9]{4,64})$}/notes/remove",
+    "handler": "repo.RemoveCommitNotesPullRequest",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1755,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/merge",
+    "handler": "repo.MergePullRequest",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1756,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/cancel_auto_merge",
+    "handler": "repo.CancelAutoMergePullRequest",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1757,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/update",
+    "handler": "repo.UpdatePullRequest",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1758,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/set_allow_maintainer_edit",
+    "handler": "repo.SetAllowEdits",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1759,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/cleanup",
+    "handler": "repo.CleanUpPullRequest",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1761,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}/files",
+    "handler": "repo.ViewPullFilesForAllCommitsOfPr",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1762,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}/files/{sha:[a-f0-9]{4,64}}",
+    "handler": "repo.ViewPullFilesStartingFromCommit",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1763,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}/files/{shaFrom:[a-f0-9]{4,64}}..{shaTo:[a-f0-9]{4,64}}",
+    "handler": "repo.ViewPullFilesForRange",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1765,
+    "method": "GET",
+    "path": "/{username}/{reponame}/pulls/{index}/files/reviews/new_comment",
+    "handler": "repo.RenderNewCodeCommentForm",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1766,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/files/reviews/comments",
+    "handler": "repo.CreateCodeComment",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1767,
+    "method": "POST",
+    "path": "/{username}/{reponame}/pulls/{index}/files/reviews/submit",
+    "handler": "repo.SubmitReview",
+    "category": "issues_pulls"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1773,
+    "method": "GET",
+    "path": "/{username}/{reponame}/media/branch/*",
+    "handler": "repo.SingleDownloadOrLFS",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1774,
+    "method": "GET",
+    "path": "/{username}/{reponame}/media/tag/*",
+    "handler": "repo.SingleDownloadOrLFS",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1775,
+    "method": "GET",
+    "path": "/{username}/{reponame}/media/commit/*",
+    "handler": "repo.SingleDownloadOrLFS",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1776,
+    "method": "GET",
+    "path": "/{username}/{reponame}/media/blob/{sha}",
+    "handler": "repo.DownloadByIDOrLFS",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1778,
+    "method": "GET",
+    "path": "/{username}/{reponame}/media/*",
+    "handler": "repo.SingleDownloadOrLFS",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1782,
+    "method": "GET",
+    "path": "/{username}/{reponame}/render/branch/*",
+    "handler": "repo.RenderFile",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1783,
+    "method": "GET",
+    "path": "/{username}/{reponame}/render/tag/*",
+    "handler": "repo.RenderFile",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1784,
+    "method": "GET",
+    "path": "/{username}/{reponame}/render/commit/*",
+    "handler": "repo.RenderFile",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1785,
+    "method": "GET",
+    "path": "/{username}/{reponame}/render/blob/{sha}",
+    "handler": "repo.RenderFile",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1789,
+    "method": "GET",
+    "path": "/{username}/{reponame}/commits/branch/*",
+    "handler": "repo.RefCommits",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1790,
+    "method": "GET",
+    "path": "/{username}/{reponame}/commits/tag/*",
+    "handler": "repo.RefCommits",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1791,
+    "method": "GET",
+    "path": "/{username}/{reponame}/commits/commit/*",
+    "handler": "repo.RefCommits",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1793,
+    "method": "GET",
+    "path": "/{username}/{reponame}/commits/*",
+    "handler": "repo.RefCommits",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1797,
+    "method": "GET",
+    "path": "/{username}/{reponame}/blame/branch/*",
+    "handler": "repo.RefBlame",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1798,
+    "method": "GET",
+    "path": "/{username}/{reponame}/blame/tag/*",
+    "handler": "repo.RefBlame",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1799,
+    "method": "GET",
+    "path": "/{username}/{reponame}/blame/commit/*",
+    "handler": "repo.RefBlame",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1803,
+    "method": "GET",
+    "path": "/{username}/{reponame}/graph",
+    "handler": "repo.Graph",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1804,
+    "method": "GET",
+    "path": "/{username}/{reponame}/commit/{sha:([a-f0-9]{4,64})$}",
+    "handler": "repo.Diff",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1805,
+    "method": "GET",
+    "path": "/{username}/{reponame}/commit/{sha:([a-f0-9]{4,64})$}/load-branches-and-tags",
+    "handler": "repo.LoadBranchesAndTags",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1807,
+    "method": "POST",
+    "path": "/{username}/{reponame}/commit/{sha:([a-f0-9]{4,64})$}/notes",
+    "handler": "repo.SetCommitNotes",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1808,
+    "method": "POST",
+    "path": "/{username}/{reponame}/commit/{sha:([a-f0-9]{4,64})$}/notes/remove",
+    "handler": "repo.RemoveCommitNotes",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1810,
+    "method": "GET",
+    "path": "/{username}/{reponame}/cherry-pick/{sha:([a-f0-9]{4,64})$}",
+    "handler": "repo.CherryPick",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1814,
+    "method": "GET",
+    "path": "/{username}/{reponame}/rss/branch/*",
+    "handler": "feed.RenderBranchFeed(\"rss\")",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1815,
+    "method": "GET",
+    "path": "/{username}/{reponame}/atom/branch/*",
+    "handler": "feed.RenderBranchFeed(\"atom\")",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1819,
+    "method": "GET",
+    "path": "/{username}/{reponame}/src/branch/*",
+    "handler": "repo.Home",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1820,
+    "method": "GET",
+    "path": "/{username}/{reponame}/src/tag/*",
+    "handler": "repo.Home",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1821,
+    "method": "GET",
+    "path": "/{username}/{reponame}/src/commit/*",
+    "handler": "repo.Home",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1823,
+    "method": "GET",
+    "path": "/{username}/{reponame}/src/*",
+    "handler": "repo.Home",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1828,
+    "method": "GET",
+    "path": "/{username}/{reponame}/forks",
+    "handler": "repo.Forks",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1831,
+    "method": "GET",
+    "path": "/{username}/{reponame}/commit/{sha:([a-f0-9]{4,64})}.{ext:patch|diff}",
+    "handler": "repo.RawDiff",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1833,
+    "method": "POST",
+    "path": "/{username}/{reponame}/sync_fork",
+    "handler": "repo.SyncFork",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1836,
+    "method": "GET",
+    "path": "/{username}/{reponame}/lastcommit/*",
+    "handler": "repo.LastCommit",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1840,
+    "method": "GET",
+    "path": "/{username}/{reponame}/stars",
+    "handler": "repo.Stars",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1842,
+    "method": "GET",
+    "path": "/{username}/{reponame}/watchers",
+    "handler": "repo.Watchers",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1844,
+    "method": "GET",
+    "path": "/{username}/{reponame}/search",
+    "handler": "repo.Search",
+    "category": "repo_search"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1846,
+    "method": "GET",
+    "path": "/{username}/{reponame}/search/branch/*",
+    "handler": "repo.Search",
+    "category": "repo_search"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1847,
+    "method": "GET",
+    "path": "/{username}/{reponame}/search/tag/*",
+    "handler": "repo.Search",
+    "category": "repo_search"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1854,
+    "method": "GET",
+    "path": "/{username}/{reponame}",
+    "handler": "repo.Home",
+    "category": "repo_view"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1860,
+    "method": "GET",
+    "path": "/{username}/{reponame}/flags",
+    "handler": "repo_flags.Manage",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1861,
+    "method": "POST",
+    "path": "/{username}/{reponame}/flags",
+    "handler": "repo_flags.ManagePost",
+    "category": "repo_actions"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1867,
+    "method": "GET",
+    "path": "/notifications",
+    "handler": "user.Notifications",
+    "category": "notifications"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1868,
+    "method": "GET",
+    "path": "/notifications/subscriptions",
+    "handler": "user.NotificationSubscriptions",
+    "category": "notifications"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1869,
+    "method": "GET",
+    "path": "/notifications/watching",
+    "handler": "user.NotificationWatching",
+    "category": "notifications"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1870,
+    "method": "POST",
+    "path": "/notifications/status",
+    "handler": "user.NotificationStatusPost",
+    "category": "notifications"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1871,
+    "method": "POST",
+    "path": "/notifications/purge",
+    "handler": "user.NotificationPurgePost",
+    "category": "notifications"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1872,
+    "method": "GET",
+    "path": "/notifications/new",
+    "handler": "user.NewAvailable",
+    "category": "notifications"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1876,
+    "method": "GET",
+    "path": "/swagger.v1.json",
+    "handler": "SwaggerV1Json",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1881,
+    "method": "*",
+    "path": "/-/demo",
+    "handler": "demo.List",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1882,
+    "method": "*",
+    "path": "/-/demo/fetch-action-test",
+    "handler": "demo.FetchActionTest",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1883,
+    "method": "*",
+    "path": "/-/demo/{sub}",
+    "handler": "demo.Tmpl",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1884,
+    "method": "GET",
+    "path": "/-/demo/error/{errcode}",
+    "handler": "demo.ErrorPage",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1931,
+    "method": "GET",
+    "path": "/{username}/{reponame}/raw/branch/*",
+    "handler": "repo.SingleDownload",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1932,
+    "method": "GET",
+    "path": "/{username}/{reponame}/raw/tag/*",
+    "handler": "repo.SingleDownload",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1933,
+    "method": "GET",
+    "path": "/{username}/{reponame}/raw/commit/*",
+    "handler": "repo.SingleDownload",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1934,
+    "method": "GET",
+    "path": "/{username}/{reponame}/raw/blob/{sha}",
+    "handler": "repo.DownloadByID",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1936,
+    "method": "GET",
+    "path": "/{username}/{reponame}/raw/*",
+    "handler": "repo.SingleDownload",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1940,
+    "method": "GET",
+    "path": "/{username}/{reponame}/archive/*",
+    "handler": "repo.Download",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1941,
+    "method": "POST",
+    "path": "/{username}/{reponame}/archive/*",
+    "handler": "repo.InitiateDownload",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1946,
+    "method": "GET",
+    "path": "/{username}/{reponame}/releases/download/{vTag}/{fileName}",
+    "handler": "repo.RedirectDownload",
+    "category": "repo_releases"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1951,
+    "method": "GET",
+    "path": "/{username}/{reponame}/attachments/{uuid}",
+    "handler": "repo.GetAttachment",
+    "category": "repo_code"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1955,
+    "method": "GET",
+    "path": "/attachments/{uuid}",
+    "handler": "repo.GetAttachment",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1955,
+    "method": "OPTIONS",
+    "path": "/attachments/{uuid}",
+    "handler": "repo.GetAttachment",
+    "category": "service"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1898,
+    "method": "POST",
+    "path": "/{username}/{reponame}/info/lfs/objects/batch",
+    "handler": "lfs.BatchHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1899,
+    "method": "PUT",
+    "path": "/{username}/{reponame}/info/lfs/objects/{oid}/{size}",
+    "handler": "lfs.UploadHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1900,
+    "method": "GET",
+    "path": "/{username}/{reponame}/info/lfs/objects/{oid}/{filename}",
+    "handler": "lfs.DownloadHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1901,
+    "method": "GET",
+    "path": "/{username}/{reponame}/info/lfs/objects/{oid}",
+    "handler": "lfs.DownloadHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1902,
+    "method": "POST",
+    "path": "/{username}/{reponame}/info/lfs/verify",
+    "handler": "lfs.VerifyHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1904,
+    "method": "GET",
+    "path": "/{username}/{reponame}/info/lfs/locks",
+    "handler": "lfs.GetListLockHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1905,
+    "method": "POST",
+    "path": "/{username}/{reponame}/info/lfs/locks",
+    "handler": "lfs.PostLockHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1906,
+    "method": "POST",
+    "path": "/{username}/{reponame}/info/lfs/locks/verify",
+    "handler": "lfs.VerifyLockHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1907,
+    "method": "POST",
+    "path": "/{username}/{reponame}/info/lfs/locks/{lid}/unlock",
+    "handler": "lfs.UnLockHandler",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/web.go",
+    "line": 1909,
+    "method": "*",
+    "path": "/{username}/{reponame}/info/lfs/*",
+    "handler": "<inline>",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 30,
+    "method": "POST",
+    "path": "/git-upload-pack",
+    "handler": "repo.ServiceUploadPack",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 30,
+    "method": "OPTIONS",
+    "path": "/git-upload-pack",
+    "handler": "repo.ServiceUploadPack",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 31,
+    "method": "POST",
+    "path": "/git-receive-pack",
+    "handler": "repo.ServiceReceivePack",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 31,
+    "method": "OPTIONS",
+    "path": "/git-receive-pack",
+    "handler": "repo.ServiceReceivePack",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 32,
+    "method": "GET",
+    "path": "/info/refs",
+    "handler": "repo.GetInfoRefs",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 32,
+    "method": "OPTIONS",
+    "path": "/info/refs",
+    "handler": "repo.GetInfoRefs",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 33,
+    "method": "GET",
+    "path": "/HEAD",
+    "handler": "repo.GetTextFile(\"HEAD\")",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 33,
+    "method": "OPTIONS",
+    "path": "/HEAD",
+    "handler": "repo.GetTextFile(\"HEAD\")",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 34,
+    "method": "GET",
+    "path": "/objects/info/alternates",
+    "handler": "repo.GetTextFile(\"objects/info/alternates\")",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 34,
+    "method": "OPTIONS",
+    "path": "/objects/info/alternates",
+    "handler": "repo.GetTextFile(\"objects/info/alternates\")",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 35,
+    "method": "GET",
+    "path": "/objects/info/http-alternates",
+    "handler": "repo.GetTextFile(\"objects/info/http-alternates\")",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 35,
+    "method": "OPTIONS",
+    "path": "/objects/info/http-alternates",
+    "handler": "repo.GetTextFile(\"objects/info/http-alternates\")",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 36,
+    "method": "GET",
+    "path": "/objects/info/packs",
+    "handler": "repo.GetInfoPacks",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 36,
+    "method": "OPTIONS",
+    "path": "/objects/info/packs",
+    "handler": "repo.GetInfoPacks",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 37,
+    "method": "GET",
+    "path": "/objects/info/{file:[^/]*}",
+    "handler": "repo.GetTextFile(\"\")",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 37,
+    "method": "OPTIONS",
+    "path": "/objects/info/{file:[^/]*}",
+    "handler": "repo.GetTextFile(\"\")",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 38,
+    "method": "GET",
+    "path": "/objects/{head:[0-9a-f]{2}}/{hash:[0-9a-f]{38,62}}",
+    "handler": "repo.GetLooseObject",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 38,
+    "method": "OPTIONS",
+    "path": "/objects/{head:[0-9a-f]{2}}/{hash:[0-9a-f]{38,62}}",
+    "handler": "repo.GetLooseObject",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 39,
+    "method": "GET",
+    "path": "/objects/pack/pack-{file:[0-9a-f]{40,64}}.pack",
+    "handler": "repo.GetPackFile",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 39,
+    "method": "OPTIONS",
+    "path": "/objects/pack/pack-{file:[0-9a-f]{40,64}}.pack",
+    "handler": "repo.GetPackFile",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 40,
+    "method": "GET",
+    "path": "/objects/pack/pack-{file:[0-9a-f]{40,64}}.idx",
+    "handler": "repo.GetIdxFile",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/web/githttp.go",
+    "line": 40,
+    "method": "OPTIONS",
+    "path": "/objects/pack/pack-{file:[0-9a-f]{40,64}}.idx",
+    "handler": "repo.GetIdxFile",
+    "category": "git_lfs"
+  },
+  {
+    "file": "routers/init.go",
+    "line": 184,
+    "method": "POST",
+    "path": "/-/fetch-redirect",
+    "handler": "common.FetchRedirectDelegate",
+    "category": "service"
+  }
+]

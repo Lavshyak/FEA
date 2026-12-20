@@ -67,6 +67,10 @@ POST /api/v1/repos/{owner}/{repo}/issues
 
 ### Проекты
 
+В Forgejo 17.0.4 REST API проектов отсутствует, поэтому перечисленные проектные
+эндпоинты FEA реализуются через фиксированные браузерные маршруты web-адаптера
+(см. [forgejo-browser-api.md](forgejo-browser-api.md), раздел 4).
+
 ```text
 GET  /api/v1/orgs/{org}/projects
 GET  /api/v1/orgs/{org}/projects/{project_id}/issues
@@ -89,6 +93,35 @@ POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues
 FEA проверяет право `project.issue.add` для организации, проекта, колонки и
 репозитория, выполняет операцию через web-адаптер (пока нет API) и возвращает
 нормализованный `ProjectIssue` DTO.
+
+Перед вызовом web-маршрута FEA обязан сам проверить входные данные:
+
+- существование репозитория и ишуя с указанным `issue_index`;
+- что проект принадлежит тому же владельцу/организации (или репозиторию) и
+  доступен боту;
+- что `repo` и `issue_index` преобразованы во внутренний `id` ишуя (например,
+  через официальный `GET /api/v1/repos/{owner}/{repo}/issues/{index}` или
+  браузерный `GET /{owner}/{repo}/{issues|pulls}/{index}/info`), а не
+  передаются в `issue_ids` как `number`/`index`;
+- что тело запроса собирается адаптером из строго проверенных целых чисел
+  (`id=<project_id>&issue_ids=<internal_id>`), без `undefined`/пустых значений;
+  для удаления явно передаётся `id=0`.
+
+Ответ Forgejo `200 {"ok":true}` не считается доказательством выполнения:
+браузерный handler возвращает его и при пустом `issue_ids`, и при
+несуществующих ID, и при проглоченной ошибке прав. При необходимости FEA
+проверяет результат отдельным чтением (см.
+[forgejo-browser-api.md](forgejo-browser-api.md), §4.3 и §4.6).
+
+Соответствие операций FEA и браузерных маршрутов Forgejo 17.0.4:
+
+| Операция FEA | Upstream web-маршрут | Примечание |
+|---|---|---|
+| список проектов организации | `GET /{org}/-/projects`, `GET /{org}/-/projects/{id}` | только HTML, JSON-списка нет |
+| ишуи проекта | `GET /{org}/-/projects/{project_id}` | HTML-доска проекта |
+| добавить ишуй в проект | `POST /{owner}/{repo}/{issues\|pulls}/projects` | form-urlencoded: `id=<project_id>&issue_ids=<internal_id>` |
+| удалить ишуй из проекта | тот же маршрут | явно `id=0`; UI шлёт `id=undefined`, что сервер трактует как `0` |
+| колонки и перемещения | маршруты из §4.1/4.2 [forgejo-browser-api.md](forgejo-browser-api.md) | JSON-тела `columns[]`/`issues[]` |
 
 ## Фильтрация ответов
 
@@ -126,4 +159,4 @@ Content-Type: application/json
 }
 ```
 
-Сообщение не должно содержать cookie, CSRF, токены и внутренние пути Forgejo.
+Сообщение не должно содержать cookie, заголовки web-сессии, токены и внутренние пути Forgejo.
