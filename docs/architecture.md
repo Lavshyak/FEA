@@ -9,8 +9,14 @@
 - **Forgejo-адаптер**:
   - **API-адаптер** — запросы через официальный REST API Forgejo с PAT бот-аккаунта;
   - **Web-адаптер** — запросы через веб-сессию Forgejo для операций, которых нет в API.
-- **Хранилище FEA** — SQLite/PostgreSQL: токены, upstream-сессии, аудит.
-- **Административный CLI** — выпуск/отзыв токенов, импорт upstream-сессии, диагностика.
+- **Web-UI FEA** — управление пользователями Forgejo, токенами и claims;
+  работает через `/api/v1`, публикует OpenAPI.
+- **Модуль FEA-пользователей** — JWT-аутентификация, роли `admin`/`user`,
+  первичный администратор, регистрация администратором.
+- **Хранилище FEA** — SQLite/PostgreSQL: FEA-пользователи, пользователи
+  Forgejo, токены, аудит.
+- **Административный CLI** — выпуск/отзыв токенов, импорт cookie
+  пользователя Forgejo, bootstrap, диагностика.
 
 ## Схема
 
@@ -29,8 +35,11 @@
 ## Поток запроса
 
 1. Агент отправляет запрос в FEA API с заголовком
-   `Authorization: Bearer <FEA-токен>`.
+   `Authorization: Bearer <action token>`. Web-UI использует JWT
+   FEA-пользователя, автоматизация управления — `control token`.
 2. FEA аутентифицирует токен:
+   - определяет плоскость по префиксу (`fea_act_`/`fea_ctl_`) и не пускает
+     токен в чужой API;
    - находит запись по `token_id`/префиксу;
    - сравнивает хэш секрета в constant-time;
    - проверяет статус (active/revoked), срок действия, rate limit.
@@ -40,7 +49,7 @@
    - проект;
    - колонка;
    - ишуй.
-4. FEA выбирает привязанный upstream-аккаунт и сессию.
+4. FEA выбирает привязанного пользователя Forgejo (upstream-аккаунт) и сессию.
 5. FEA выполняет операцию в Forgejo:
    - через официальный API, если операция поддерживается;
    - через web-адаптер с Cookie Jar и same-origin заголовками
@@ -102,17 +111,25 @@
 Минимальные таблицы:
 
 ```text
-tokens
-  id, token_prefix, token_hash, name, permissions_json, account_id,
-  created_at, expires_at, revoked_at, last_used_at
+fea_users
+  id, username, password_hash, role, status, created_at, last_login_at
 
-upstream_accounts
+forgejo_users                    # ранее upstream_accounts
   id, forgejo_url, username, session_ciphertext,
   expires_at, status, updated_at
 
+tokens
+  id, kind, token_prefix, token_hash, name, claims_yaml,
+  owner_id, forgejo_user_id,
+  created_at, expires_at, revoked_at, last_used_at
+
 audit_log
-  id, ts, token_id, action, resource, status, error_code, latency_ms, ip
+  id, ts, token_id, actor_id, action, resource, status, error_code, latency_ms, ip
 ```
+
+`kind` — `action` или `control`; `owner_id` — token owner (`fea_users.id` или
+сервисная identity); `forgejo_user_id` — только для action token.
+`claims_yaml` — канонический разрежённый YAML (см. [`vision.md`](vision.md)).
 
 Отдельное поле для CSRF-токена не требуется: в Forgejo 17.0.4 CSRF-токен не
 используется (см. [`forgejo-browser-api.md`](forgejo-browser-api.md), §3.2).

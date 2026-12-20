@@ -42,8 +42,42 @@
 
 ```text
 GET /api/v1/healthz          # без авторизации, только статус
-GET /api/v1/me               # информация о токене и правах, без секрета
+GET /api/v1/openapi.json     # OpenAPI-спецификация
+GET /api/v1/me               # токен/пользователь и его права, без секрета
 ```
+
+### Аутентификация FEA
+
+```text
+POST /api/v1/auth/login      # логин/пароль -> JWT
+POST /api/v1/auth/refresh
+POST /api/v1/auth/logout
+```
+
+JWT — для web-UI и FEA-пользователей; action/control token — для
+автоматизации. Плоскости не взаимозаменяемы.
+
+### Управление (control plane)
+
+Требует JWT FEA-пользователя или `control token`; `action token` получает
+`403`.
+
+```text
+GET    /api/v1/fea-users
+POST   /api/v1/fea-users                  # admin: регистрация пользователя
+PATCH  /api/v1/fea-users/{id}
+GET    /api/v1/forgejo-users
+POST   /api/v1/forgejo-users              # admin: добавить по cookie
+GET    /api/v1/tokens
+POST   /api/v1/tokens                     # claims: YAML или JSON
+PATCH  /api/v1/tokens/{id}
+POST   /api/v1/tokens/{id}/reissue
+DELETE /api/v1/tokens/{id}                # отзыв
+```
+
+Тело создания токена — те же поля, что в YAML (см.
+[`vision.md`](vision.md), §4): `expiresAt`, `forgejoAPIVersion`, claims
+`r|w|rw|x`. Ответ содержит секрет один раз.
 
 ### Ишуи
 
