@@ -189,7 +189,7 @@
               <textarea id="token-projects" rows="2" placeholder="Acme/Board, alice/1" spellcheck="false"></textarea>
             </label>
           </div>
-          <p class="muted small">Пустые <code>repos</code>/<code>projects</code> означают отсутствие ограничения по ресурсу. Права без единого тумблера опускаются; <code>x</code> нормализуется в отсутствие права.</p>
+          <p class="muted small">Пустые <code>repos</code>/<code>projects</code> означают отсутствие ограничения по ресурсу. Права без единого тумблера опускаются; <code>x</code> нормализуется в отсутствие права. У действий только на чтение доступен только <code>r</code>, у действий только на запись — только <code>w</code>; неподходящие значения (<code>w</code>/<code>rw</code> у read-only, <code>r</code> у write-only) сервер отбрасывает.</p>
         </fieldset>
 
         <div class="field">
@@ -307,6 +307,7 @@
     </div>
   </div>
 
+  <script id="claim-kinds" type="application/json">__FEA_CLAIM_KINDS__</script>
   <script src="__FEA_ROOT__/static/app.js" defer></script>
 </body>
 </html>

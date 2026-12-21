@@ -1,22 +1,59 @@
 "use strict";
 
-const KNOWN_ACTIONS = [
-  "issue.read",
-  "issue.create",
-  "issue.update",
-  "issue.delete",
-  "issue.comment.read",
-  "issue.comment.create",
-  "issue.comment.update",
-  "issue.comment.delete",
-  "issue.label.read",
-  "issue.label.write",
-  "project.read",
-  "project.issue.list",
-  "project.issue.add",
-  "project.issue.remove",
-  "project.issue.move",
-];
+const CLAIM_KINDS = (() => {
+  const node = document.getElementById("claim-kinds");
+  if (!node) return {};
+  try {
+    return JSON.parse(node.textContent || "{}");
+  } catch {
+    return {};
+  }
+})();
+
+const KNOWN_ACTIONS = Object.keys(CLAIM_KINDS).length
+  ? Object.keys(CLAIM_KINDS)
+  : [
+    "issue.read",
+    "issue.create",
+    "issue.update",
+    "issue.delete",
+    "issue.comment.read",
+    "issue.comment.create",
+    "issue.comment.update",
+    "issue.comment.delete",
+    "issue.label.read",
+    "issue.label.write",
+    "project.read",
+    "project.issue.list",
+    "project.issue.add",
+    "project.issue.remove",
+    "project.issue.move",
+  ];
+
+function claimKind(action) {
+  return CLAIM_KINDS[action] || "readwrite";
+}
+
+function claimSupports(action, kind) {
+  const actionKind = claimKind(action);
+  return actionKind === "readwrite" || actionKind === kind;
+}
+
+function normalizeClaimValue(action, value) {
+  if (!value || value === "x") return "";
+  const text = String(value);
+  const actionKind = claimKind(action);
+  if (actionKind === "read") return text.includes("r") ? "r" : "";
+  if (actionKind === "write") return text.includes("w") ? "w" : "";
+  return ["r", "w", "rw"].includes(text) ? text : "";
+}
+
+function claimKindLabel(action) {
+  const actionKind = claimKind(action);
+  if (actionKind === "read") return "только чтение";
+  if (actionKind === "write") return "только запись";
+  return "чтение и запись";
+}
 
 const ACTION_LABELS = {
   "issue.read": "Чтение ишуев",
@@ -743,8 +780,8 @@ function canonicalYaml(fields) {
 function fieldsFromClaims(claims) {
   const rights = {};
   for (const action of KNOWN_ACTIONS) {
-    const value = claims?.[action];
-    if (value && value !== "x") rights[action] = value;
+    const value = normalizeClaimValue(action, claims?.[action]);
+    if (value) rights[action] = value;
   }
   return {
     expiresAt: claims?.expiresAt || defaultExpiresAt(),
@@ -851,13 +888,16 @@ function renderClaimToggles() {
   const editor = state.editor;
   holder.replaceChildren();
   for (const action of KNOWN_ACTIONS) {
-    const value = editor.fields.rights[action] || "";
+    const actionKind = claimKind(action);
+    const value = normalizeClaimValue(action, editor.fields.rights[action] || "");
     const hasRead = value === "r" || value === "rw";
     const hasWrite = value === "w" || value === "rw";
+    const label = ACTION_LABELS[action] || action;
+    const kindLabel = claimKindLabel(action);
     const row = make("div", {
       className: `claim-row${editor.selectedClaim === action ? " selected" : ""}`,
-      title: ACTION_LABELS[action] || action,
-      attrs: { "data-claim": action },
+      title: `${label} (${kindLabel})`,
+      attrs: { "data-claim": action, "data-kind": actionKind },
     });
     row.addEventListener("click", () => {
       editor.selectedClaim = action;
@@ -867,39 +907,47 @@ function renderClaimToggles() {
 
     const name = make("span", { className: "claim-row-name", text: action });
     const controls = make("div", { className: "claim-row-controls" });
-    const toggleGroup = make("div", { className: "toggle-group", attrs: { role: "group", "aria-label": `Права ${action}` } });
-
-    const readBtn = make("button", {
-      className: "toggle-btn read",
-      type: "button",
-      text: "r",
-      title: `Чтение: ${ACTION_LABELS[action] || action}`,
-      attrs: { "aria-pressed": String(hasRead), "aria-label": `Чтение ${action}` },
-    });
-    readBtn.disabled = editor.readOnlyClaims;
-    readBtn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      toggleRight(action, "read");
+    const toggleGroup = make("div", {
+      className: "toggle-group",
+      attrs: { role: "group", "aria-label": `Права ${action} (${kindLabel})` },
     });
 
-    const writeBtn = make("button", {
-      className: `toggle-btn write${hasRead && hasWrite ? " rw-on" : ""}`,
-      type: "button",
-      text: "w",
-      title: `Запись: ${ACTION_LABELS[action] || action}`,
-      attrs: { "aria-pressed": String(hasWrite), "aria-label": `Запись ${action}` },
-    });
-    writeBtn.disabled = editor.readOnlyClaims;
-    writeBtn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      toggleRight(action, "write");
-    });
+    if (claimSupports(action, "read")) {
+      const readBtn = make("button", {
+        className: "toggle-btn read",
+        type: "button",
+        text: "r",
+        title: `Чтение: ${label} (${kindLabel})`,
+        attrs: { "aria-pressed": String(hasRead), "aria-label": `Чтение ${action}` },
+      });
+      readBtn.disabled = editor.readOnlyClaims;
+      readBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        toggleRight(action, "read");
+      });
+      toggleGroup.append(readBtn);
+    }
 
-    toggleGroup.append(readBtn, writeBtn);
+    if (claimSupports(action, "write")) {
+      const writeBtn = make("button", {
+        className: `toggle-btn write${hasRead && hasWrite ? " rw-on" : ""}`,
+        type: "button",
+        text: "w",
+        title: `Запись: ${label} (${kindLabel})`,
+        attrs: { "aria-pressed": String(hasWrite), "aria-label": `Запись ${action}` },
+      });
+      writeBtn.disabled = editor.readOnlyClaims;
+      writeBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        toggleRight(action, "write");
+      });
+      toggleGroup.append(writeBtn);
+    }
+
     const badge = make("span", {
       className: `row-badge${value ? ` ${value}` : ""}`,
       text: value || "—",
-      title: value ? `Режим ${value}` : "Право не выдано",
+      title: value ? `Режим ${value}` : `Право не выдано (${kindLabel})`,
     });
     controls.append(toggleGroup, badge);
     row.append(name, controls);
@@ -910,7 +958,8 @@ function renderClaimToggles() {
 function toggleRight(action, kind) {
   const editor = state.editor;
   if (!editor || editor.readOnlyClaims) return;
-  const current = editor.fields.rights[action] || "";
+  if (!claimSupports(action, kind)) return;
+  const current = normalizeClaimValue(action, editor.fields.rights[action] || "");
   let hasRead = current === "r" || current === "rw";
   let hasWrite = current === "w" || current === "rw";
   if (kind === "read") hasRead = !hasRead;

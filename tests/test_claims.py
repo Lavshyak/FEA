@@ -4,8 +4,11 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from fea.claims import (
+    ACTION_KINDS,
+    Claims,
     ClaimsValidationError,
     format_datetime,
+    normalize_right_value,
     parse_claims,
 )
 
@@ -107,6 +110,86 @@ project.issue.add: w
         claims = parse_claims(BASE)
         self.assertTrue(claims.has_any(("issue.read", "issue.delete"), "read"))
         self.assertFalse(claims.has_any(("issue.delete", "issue.comment.create"), "write"))
+
+    def test_read_only_and_write_only_normalization(self):
+        claims = parse_claims(
+            f"""
+expiresAt: {future()}
+issue.read: w
+issue.comment.read: rw
+issue.label.read: r
+project.read: w
+project.issue.list: rw
+issue.create: r
+issue.delete: rw
+issue.comment.create: x
+issue.label.write: r
+project.issue.add: rw
+project.issue.remove: r
+project.issue.move: w
+issue.update: rw
+"""
+        )
+        self.assertEqual(
+            claims.rights,
+            {
+                "issue.comment.read": "r",
+                "issue.label.read": "r",
+                "project.issue.list": "r",
+                "issue.delete": "w",
+                "project.issue.add": "w",
+                "project.issue.move": "w",
+                "issue.update": "rw",
+            },
+        )
+        canonical = claims.canonical_yaml()
+        self.assertNotIn("issue.read", canonical)
+        self.assertNotIn("project.read", canonical)
+        self.assertNotIn("issue.create", canonical)
+        self.assertNotIn("project.issue.remove", canonical)
+        self.assertIn("issue.comment.read: r", canonical)
+        self.assertIn("issue.delete: w", canonical)
+        self.assertIn("issue.update: rw", canonical)
+        # Повторный разбор канонического YAML стабилен.
+        again = parse_claims(canonical)
+        self.assertEqual(again.rights, claims.rights)
+
+    def test_action_kinds_and_has_semantics(self):
+        self.assertEqual(ACTION_KINDS["issue.read"], "read")
+        self.assertEqual(ACTION_KINDS["issue.create"], "write")
+        self.assertEqual(ACTION_KINDS["issue.update"], "readwrite")
+        # Даже при ручном конструировании claims бессмысленные права не действуют.
+        claims = Claims(
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            forgejo_api_version="17.0.4",
+            rights={
+                "issue.read": "w",
+                "issue.create": "r",
+                "issue.delete": "rw",
+                "issue.update": "r",
+            },
+        )
+        self.assertFalse(claims.has("issue.read", "read"))
+        self.assertFalse(claims.has("issue.read", "write"))
+        self.assertFalse(claims.has("issue.create", "read"))
+        self.assertFalse(claims.has("issue.create", "write"))
+        self.assertTrue(claims.has("issue.delete", "write"))
+        self.assertFalse(claims.has("issue.delete", "read"))
+        self.assertTrue(claims.has("issue.update", "read"))
+        self.assertFalse(claims.has("issue.update", "write"))
+        with self.assertRaises(ValueError):
+            claims.has("issue.read", "execute")
+
+    def test_normalize_right_value(self):
+        self.assertEqual(normalize_right_value("issue.read", "r"), "r")
+        self.assertEqual(normalize_right_value("issue.read", "rw"), "r")
+        self.assertIsNone(normalize_right_value("issue.read", "w"))
+        self.assertIsNone(normalize_right_value("issue.read", "x"))
+        self.assertEqual(normalize_right_value("issue.create", "w"), "w")
+        self.assertEqual(normalize_right_value("issue.create", "rw"), "w")
+        self.assertIsNone(normalize_right_value("issue.create", "r"))
+        self.assertEqual(normalize_right_value("issue.update", "rw"), "rw")
+        self.assertIsNone(normalize_right_value("issue.update", "x"))
 
 
 if __name__ == "__main__":

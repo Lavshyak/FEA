@@ -140,7 +140,9 @@ class TestAuthAndService(FEATestBase):
         self.assertEqual(data["kind"], "action")
         self.assertNotIn("token", data)
         self.assertNotIn(self.token, r.text)
-        self.assertEqual(data["claims"]["issue.read"], "rw")
+        # Read-only claim нормализован: rw -> r.
+        self.assertEqual(data["claims"]["issue.read"], "r")
+        self.assertEqual(data["claims"]["issue.create"], "w")
 
         self.assertEqual(self.client.get("/api/v1/me").status_code, 401)
         bad = {"Authorization": "Bearer fea_act_1_" + "0" * 64}

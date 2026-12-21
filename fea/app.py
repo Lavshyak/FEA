@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import time
 from pathlib import Path
@@ -23,6 +24,7 @@ from .auth import (
     authenticate_control_ready,
     get_app_state,
 )
+from .claims import ACTION_KINDS
 from .config import Settings, load_settings, normalize_root_path
 from .db import Database
 from .errors import FEAError
@@ -120,7 +122,9 @@ control API. Токены хранятся в БД только как SHA-256-�
 
 - действия: `issue.*`, `issue.comment.*`, `issue.label.*`, `project.*`;
 - режимы: `r` — чтение, `w` — запись, `rw` — чтение и запись, `x` — запрет
-  (нормализуется в отсутствие claim);
+  (нормализуется в отсутствие claim); у действий только на чтение остаётся
+  только `r` (`rw` → `r`, `w` отбрасывается), у действий только на запись —
+  только `w` (`rw` → `w`, `r` отбрасывается);
 - обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;
 - необязательные ограничения `repos: ["Owner/repo", "Owner/*"]` и
   `projects: ["Owner/1", "Owner/ProjectName"]`.
@@ -537,7 +541,13 @@ def create_app(
     @app.get("/", include_in_schema=False)
     def root() -> HTMLResponse:
         html = (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
-        return HTMLResponse(html.replace("__FEA_ROOT__", settings.root_path))
+        html = html.replace("__FEA_ROOT__", settings.root_path)
+        return HTMLResponse(
+            html.replace(
+                "__FEA_CLAIM_KINDS__",
+                json.dumps(ACTION_KINDS, ensure_ascii=False),
+            )
+        )
 
     @app.get(
         "/api/v1/healthz",
@@ -992,7 +1002,7 @@ def create_app(
         summary="Список ишуев",
         description=(
             "Постраничный список ишуев репозитория. Требует claim `issue.read` "
-            "с режимом `r` или `rw` и доступ к репозиторию."
+            "(режим `r`; `rw` нормализуется в `r`) и доступ к репозиторию."
         ),
         response_model=IssueListOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -1042,7 +1052,8 @@ def create_app(
         tags=["issues"],
         summary="Создать ишуй",
         description=(
-            "Создаёт ишуй. Требует claim `issue.create` с режимом `w` или `rw`. "
+            "Создаёт ишуй. Требует claim `issue.create` (режим `w`; `rw` "
+            "нормализуется в `w`). "
             "Лейблы, исполнители и майлстоун передаются в теле запроса."
         ),
         response_model=IssueOut,
@@ -1109,7 +1120,10 @@ def create_app(
         status_code=204,
         tags=["issues"],
         summary="Удалить ишуй",
-        description="Удаляет ишуй. Требует claim `issue.delete` с режимом `w` или `rw`.",
+        description=(
+            "Удаляет ишуй. Требует claim `issue.delete` (режим `w`; `rw` "
+            "нормализуется в `w`)."
+        ),
         response_class=Response,
         responses={
             204: {"description": "Ишуй удалён."},

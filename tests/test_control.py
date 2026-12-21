@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from fea.app import create_app
+from fea.claims import ACTION_KINDS
 from fea.config import Settings, normalize_root_path
 from fea.crypto import decrypt_json, generate_secret, hash_secret
 from fea.db import Database
@@ -463,6 +464,29 @@ class TestControlTokens(ControlTestBase):
         )
         self.assertEqual(r.status_code, 400)
         self.assertIn("line 2", r.json()["error"]["message"])
+
+        # Бессмысленные для категории claim значения нормализуются.
+        r = self.client.post(
+            "/api/v1/tokens/validate",
+            headers=headers,
+            json={
+                "claims_yaml": (
+                    "expiresAt: 2099-03-01T03:00:00.0000000+03:00\n"
+                    "issue.read: w\n"
+                    "issue.comment.read: rw\n"
+                    "issue.create: rw\n"
+                    "issue.delete: r\n"
+                    "issue.update: rw\n"
+                )
+            },
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        claims = r.json()["claims"]
+        self.assertNotIn("issue.read", claims)
+        self.assertEqual(claims["issue.comment.read"], "r")
+        self.assertEqual(claims["issue.create"], "w")
+        self.assertNotIn("issue.delete", claims)
+        self.assertEqual(claims["issue.update"], "rw")
 
         # Create an action token; secret is shown once.
         r = self.client.post(
@@ -960,6 +984,20 @@ class TestWebUIAndOpenAPI(ControlTestBase):
         self.assertIn('/static/app.css', html)
         self.assertIn("Пользователи FEA", html)
         self.assertIn("Пользователь Forgejo", html)
+        self.assertNotIn("__FEA_CLAIM_KINDS__", html)
+        self.assertIn('<script id="claim-kinds" type="application/json">', html)
+        kinds_match = re.search(
+            r'<script id="claim-kinds" type="application/json">(.*?)</script>',
+            html,
+            re.S,
+        )
+        self.assertIsNotNone(kinds_match)
+        kinds = json.loads(kinds_match.group(1))
+        self.assertEqual(kinds["issue.read"], "read")
+        self.assertEqual(kinds["issue.create"], "write")
+        self.assertEqual(kinds["issue.update"], "readwrite")
+        self.assertEqual(kinds["project.issue.list"], "read")
+        self.assertEqual(list(kinds), list(ACTION_KINDS))
         self.assertIn("X-FEA-CSRF", self.client.get("/static/app.js").text)
         js = self.client.get("/static/app.js")
         self.assertEqual(js.status_code, 200)

@@ -86,6 +86,20 @@
 | `rw` | чтение и запись |
 | `x` | явный запрет (эквивалент отсутствия claim) |
 
+Семантика значения зависит от действия:
+
+| Категория | Действия | Допустимые значения |
+|---|---|---|
+| read-only | `issue.read`, `issue.comment.read`, `issue.label.read`, `project.read`, `project.issue.list` | `r`, `x` |
+| write-only | `issue.create`, `issue.delete`, `issue.comment.create`, `issue.comment.update`, `issue.comment.delete`, `issue.label.write`, `project.issue.add`, `project.issue.remove`, `project.issue.move` | `w`, `x` |
+| read-write | `issue.update` | `r`, `w`, `rw`, `x` |
+
+Нормализация при разборе: у read-only действий `rw` превращается в `r`, а
+`w` отбрасывается (не даёт прав); у write-only действий `rw` превращается в
+`w`, а `r` отбрасывается; `x` всегда отбрасывается. В web-UI у read-only
+claims показан только тумблер `r`, у write-only — только `w`, у
+`issue.update` — оба тумблера.
+
 Канонический вид — разрежённый YAML: claims без прав опускаются, `x` при
 сохранении нормализуется в отсутствие.
 

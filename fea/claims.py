@@ -32,6 +32,31 @@ KNOWN_ACTIONS: tuple[str, ...] = (
 
 _ACTION_SET = set(KNOWN_ACTIONS)
 _RIGHT_VALUES = {"r", "w", "rw", "x"}
+
+# Какие режимы поддерживает каждое действие:
+# - "read": только чтение (допустим лишь `r`);
+# - "write": только запись (допустим лишь `w`);
+# - "readwrite": чтение и запись (`r`, `w`, `rw`).
+# Порядок ключей совпадает с KNOWN_ACTIONS и используется web-UI.
+ACTION_KINDS: dict[str, str] = {
+    "issue.read": "read",
+    "issue.create": "write",
+    "issue.update": "readwrite",
+    "issue.delete": "write",
+    "issue.comment.read": "read",
+    "issue.comment.create": "write",
+    "issue.comment.update": "write",
+    "issue.comment.delete": "write",
+    "issue.label.read": "read",
+    "issue.label.write": "write",
+    "project.read": "read",
+    "project.issue.list": "read",
+    "project.issue.add": "write",
+    "project.issue.remove": "write",
+    "project.issue.move": "write",
+}
+if set(ACTION_KINDS) != _ACTION_SET:
+    raise RuntimeError("ACTION_KINDS must cover exactly KNOWN_ACTIONS")
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 _ISO_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$"
@@ -131,14 +156,19 @@ class Claims:
     raw_yaml: str = ""
 
     def has(self, action: str, mode: str) -> bool:
+        if mode not in {"read", "write"}:
+            raise ValueError(f"unknown mode: {mode}")
+        kind = ACTION_KINDS.get(action)
+        if kind == "read" and mode == "write":
+            return False
+        if kind == "write" and mode == "read":
+            return False
         value = self.rights.get(action)
         if not value:
             return False
         if mode == "read":
             return value in {"r", "rw"}
-        if mode == "write":
-            return value in {"w", "rw"}
-        raise ValueError(f"unknown mode: {mode}")
+        return value in {"w", "rw"}
 
     def has_any(self, actions: tuple[str, ...] | list[str], mode: str) -> bool:
         return any(self.has(a, mode) for a in actions)
@@ -207,6 +237,31 @@ def _validate_resource_list(value: Any, name: str) -> list[str]:
     if len(value) > 1000:
         raise ClaimsValidationError(f"{name} has too many entries")
     return [v.strip() for v in value]
+
+
+def normalize_right_value(action: str, value: str) -> str | None:
+    """Канонизирует значение claim с учётом семантики действия.
+
+    Сохраняется только та часть запрошенных прав, которая вообще применима к
+    действию:
+
+    - read-only действие: `r` и `rw` -> `r`; `w` не даёт прав -> `None`;
+    - write-only действие: `w` и `rw` -> `w`; `r` не даёт прав -> `None`;
+    - read-write действие: `r`/`w`/`rw` как есть;
+    - `x` всегда означает отсутствие права -> `None`.
+
+    Такое отбрасывание не расширяет и не сужает фактически выдаваемые права
+    (write-only claim с `r` и read-only claim с `w` и раньше ничего не давали),
+    но не позволяет хранить бессмысленные значения.
+    """
+    if value == "x":
+        return None
+    kind = ACTION_KINDS[action]
+    if kind == "read":
+        return "r" if "r" in value else None
+    if kind == "write":
+        return "w" if "w" in value else None
+    return value
 
 
 def _top_level_key_lines(yaml_text: str) -> dict[str, int]:
@@ -299,8 +354,9 @@ def parse_claims(
             raise ClaimsValidationError(
                 f"Claim '{key}' must be one of: r, w, rw, x{where}"
             )
-        if value != "x":
-            rights[key] = value
+        normalized = normalize_right_value(key, value)
+        if normalized is not None:
+            rights[key] = normalized
 
     claims = Claims(
         expires_at=expires_at,

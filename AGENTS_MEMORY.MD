@@ -1,12 +1,19 @@
 # AGENTS_MEMORY
 
-Обновлено: 2026-12-20 (вечер)  
-Статус: реализован сервис FEA v0.1 на Python/FastAPI (управление ишуями,
-комментариями, лейблами и привязка ишуев к проектам Forgejo). Каталог
-браузерных маршрутов Forgejo 17.0.4 синхронизирован с генератором
-(§4.3/§4.6). Добавлено виденье продукта: web-UI, FEA-пользователи,
-два вида токенов, YAML-редактор claims. Git-репозитория в `/mnt/FEA`
-фактически нет (`.git` пуст).
+Обновлено: 2026-12-21  
+Статус: FEA **v0.2** на Python/FastAPI (`0.2.0`): action/control API, web-UI,
+FEA-пользователи и JWT-сессии, два вида токенов, редактор claims с двусторонней
+синхронизацией YAML, аудит, OpenAPI-артефакт. Каталог браузерных маршрутов
+Forgejo 17.0.4 синхронизирован с генератором (750 маршрутов). Git-репозитория
+в `/mnt/FEA` фактически нет (`.git` пуст).
+
+> **Правила ведения этого файла.** `AGENTS_MEMORY.MD` предназначен только для
+> нетривиальных, неочевидных фактов и грабель, которые трудно восстановить из
+> кода. Его нужно **поддерживать в актуальном состоянии**: при изменениях
+> обновлять устаревшие утверждения и удалять неверное/уже не действующее, а не
+> только дописывать новые разделы. Перед записью сверяйся с кодом и тестами;
+> исторические даты и хронологию правок сюда не тащить, если они не объясняют
+> текущее поведение или причину решения.
 
 ## Цель проекта
 
@@ -205,13 +212,15 @@ ID ишуя по `owner/repo#index` без парсинга HTML.
 - **UI**: главный экран — пользователи Forgejo с их action-токенами
   (имя, `expiresAt`, остаток, бейджи claims, «изменить»/«перевыпустить»);
   добавление пользователя Forgejo вставкой cookie; добавление токена.
-- **Редактор токена**: тумблеры `read`/`write` (r/w/rw, цвета + буквы),
+- **Редактор токена**: тумблеры только доступных действию режимов (у
+  read-only — `r`, у write-only — `w`, у `issue.update` — `r`/`w` и `rw`),
   сводка «где ещё выдано право», YAML снизу, синхронизация в обе стороны,
   серверная валидация, секрет показывается один раз.
 - **YAML claims**: `expiresAt` (ISO 8601 / .NET `"o"`, UTC),
   `forgejoAPIVersion`, claims `r|w|rw|x`; канонический вид — разрежённый,
-  `x` нормализуется в отсутствие; неизвестный claim/значение/дубликат/
-  отсутствие `expiresAt`/дата в прошлом — ошибка.
+  `x` нормализуется в отсутствие; семантика значений зависит от действия
+  (`ACTION_KINDS`, см. раздел о нормализации ниже); неизвестный claim/значение/
+  дубликат/отсутствие `expiresAt`/дата в прошлом — ошибка.
 - **Доступ FEA**: собственные JWT, роли `admin`/`user`, первичный админ
   (пароль печатается один раз), регистрация администратором, OpenAPI.
 
@@ -219,7 +228,7 @@ ID ишуя по `owner/repo#index` без парсинга HTML.
 claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007),
 `docs/roadmap.md` (UI/JWT/YAML во v0.2, обновлены открытые вопросы).
 
-## Реализация v0.1 (2026-12-20)
+## Реализация (ядро v0.1 от 2026-12-20, расширено в v0.2)
 
 Код в `/mnt/FEA`:
 
@@ -230,7 +239,14 @@ claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007)
   tokens `fea_act_<id>_<secret>` (SHA-256, constant-time), YAML claims
   (`r/w/rw/x`, `.NET`-даты, `x` нормализуется в отсутствие, запрет
   неизвестных ключей/дубликатов/якорей/алиасов), опциональные ограничения
-  `repos`/`projects`, rate limit.
+  `repos`/`projects`, rate limit. Позже добавлены control-токены
+  `fea_ctl_*`, JWT FEA-пользователей (`jwt_auth.py`), CSRF
+  `X-FEA-CSRF`, `passwords.py` (argon2id).
+- `fea/services/control.py` — FEA-пользователи, пользователи Forgejo,
+  action/control-токены, валидация claims, аудит; первичный админ и защита
+  от потери последнего администратора.
+- `fea/static/` (`index.html`, `app.js`, `app.css`) — web-UI без сборщика:
+  вход, токены, редактор claims/YAML, FEA-пользователи, аудит.
 - `fea/forgejo/client.py` — официальный REST API: ишуи CRUD, комментарии,
   лейблы; таймауты/ретраи только для GET, лимит ответа.
 - `fea/forgejo/web.py`, `fea/forgejo/parse.py` — web-адаптер: cookie
@@ -245,14 +261,16 @@ claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007)
   проверяется чтением доски (Forgejo глотает ошибки и отдаёт
   `200 {"ok":true}`); идемпотентность добавления/удаления; `column_id`
   реализован через move.
-- `fea/db.py` — SQLite WAL: `forgejo_users`, `tokens`, `audit_log`.
-- `fea/cli.py` — `keygen`, `serve`, `fj-user add/list/check`,
-  `token create/list/revoke/reissue`, `audit list`.
-- `tests/` — 31 тест (`python3 -m unittest discover -s tests -v`):
+- `fea/db.py` — SQLite WAL: `fea_users`, `forgejo_users`, `tokens`,
+  `audit_log`.
+- `fea/cli.py` — `keygen`, `serve`, `openapi`, `fj-user add/list/check`,
+  `fea-user create/list/reset-password`, `token create/list/revoke/reissue`,
+  `audit list`.
+- `tests/` — 49 тестов на 2026-12-21 (`python3 -m unittest discover -s tests`):
   mock Forgejo 17.0.4 (API + web), CRUD ишуев/комментариев/лейблов,
   привязка к проекту, колонки, swallowed 200, истёкшая сессия, права/
-  scopes, claims YAML, rate limit, лимит тела, path/override, аудит,
-  CLI-цикл create→reissue→revoke.
+  scopes, claims YAML и категории r/w, control API, web-UI разметка,
+  rate limit, лимит тела, path/override, аудит, CLI-цикл.
 - Документация: `README.md` (quick start), `docs/api.md` (эндпоинты/DTO),
   `docs/decisions.md` (ADR-012: Python/FastAPI вместо Go в v0.1).
 
@@ -261,24 +279,30 @@ claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007)
 `projects`), summary/description и описаниями параметров для всех ручек,
 Pydantic-схемами ответов (`fea/schemas.py`: `IssueOut`, `CommentOut`,
 `LabelOut`, `ProjectCardOut`, `BoardOut`, `ErrorEnvelope` и др.) и
-Bearer-схемой `ActionToken`; Swagger UI `/api/v1/docs`, `/` редиректит на неё.
+Bearer-схемами `ActionToken`/`ControlToken`/`FeaJWT`/`CookieSession`;
+Swagger UI `/api/v1/docs`, а `/` отдаёт web-UI.
 Чек-лист реализованного/запланированного — `docs/status.md` (ссылки из
 README и roadmap).
 
-Известные ограничения v0.1: проекты только уровня организации
-(`/{org}/-/projects`), web-UI/control API/FEA-пользователи не реализованы,
-rate limit только по токену (не по IP), лимит тела проверяется по
-`Content-Length`.
+Актуальные ограничения v0.2 (подробнее — `docs/status.md`):
+- rate limit по токену, не по IP; лимит тела проверяется по `Content-Length`;
+- отдельного idempotency-key для POST нет (идемпотентны только проектные
+  добавление/удаление и отзыв токена);
+- HTML-доска Forgejo парсится ограниченным набором правил под 17.0.4;
+- web-UI статический, без сборщика.
 
-## Что осталось (опционально)
+## Открытые вопросы и следующие шаги
 
-1. Решить, нужно ли коммитить изменения. В `/mnt/FEA/.git` сейчас пустой
-   каталог, git-репозитория фактически нет; `git status` падает с
-   `not a git repository`.
-2. Открытые вопросы виденья: самостоятельная регистрация (выкл./инвайты),
-   JWT-схема, grace-период при перевыпуске, обязательность
-   `forgejoAPIVersion`, хранение ресурсов claims, матрица claims, история
-   версий прав в аудите.
+- Проектные операции — на официальный Project API, когда выйдет релиз Forgejo
+  с `read:project`/`write:project` (сейчас web-адаптер под 17.0.4).
+- Возможные улучшения v0.3: метрики/расширенный healthcheck, idempotency-key,
+  rate limit по IP, поддержка Gitea, упаковка в один Go-бинарник при
+  необходимости (см. `docs/status.md`).
+- Открытые продуктовые вопросы виденья (`docs/vision.md`): самостоятельная
+  регистрация (выкл./инвайты), grace-период при перевыпуске, обязательность
+  `forgejoAPIVersion`, хранение ресурсов claims, история версий прав в аудите.
+- Решить, нужно ли коммитить изменения: в `/mnt/FEA/.git` пустой каталог,
+  `git status` падает с `not a git repository`.
 
 ## Как воспроизвести
 
@@ -317,3 +341,55 @@ PY
   нужно добавлять снова.
 - В `docs/forgejo-notes.md` список `/api/v1/.../projects` — это пути, которые
   возвращают `404`, а не реальные браузерные маршруты.
+
+## Обновление 2026-12-21: семантика r/w claims и скриншоты
+
+- **Категории claims.** В `fea/claims.py` добавлен `ACTION_KINDS`
+  (`read` / `write` / `readwrite`) — единый источник истины, покрывающий
+  ровно `KNOWN_ACTIONS` (проверка при импорте). Read-only: `issue.read`,
+  `issue.comment.read`, `issue.label.read`, `project.read`,
+  `project.issue.list`. Write-only: `issue.create`, `issue.delete`,
+  `issue.comment.*` (create/update/delete), `issue.label.write`,
+  `project.issue.add/remove/move`. Смешанный: только `issue.update`.
+- **Нормализация, а не ошибка.** `normalize_right_value(action, value)`
+  оставляет только применимые к действию права:
+  read-only: `rw` → `r`, `w` отбрасывается; write-only: `rw` → `w`, `r`
+  отбрасывается; `x` отбрасывается всегда. Важно: это сохраняет фактически
+  действовавшие права старых токенов; строгая ошибка при разборе сломала бы
+  аутентификацию уже выданных токенов (`auth.py` парсит claims на каждом
+  запросе, `ClaimsValidationError` → `401`). `Claims.has()` дополнительно
+  проверяет `ACTION_KINDS`: read-only никогда не отдаёт `write`, write-only —
+  `read`, даже если `Claims` собрать вручную.
+- **Синхронизация UI.** `fea/app.py` в `GET /` подставляет JSON
+  `ACTION_KINDS` в `index.html` вместо `__FEA_CLAIM_KINDS__`
+  (`<script id="claim-kinds" type="application/json">`). `app.js` читает его,
+  выводит только доступные тумблеры (`r` у read-only, `w` у write-only, оба
+  у `issue.update`), нормализует значения в `fieldsFromClaims`/`toggleRight`.
+  При добавлении action обязательно обновить `ACTION_KINDS` — порядок ключей
+  задаёт порядок строк в UI и каноническом YAML.
+- **OpenAPI/доки.** Описания `issue.read`/`issue.create`/`issue.delete` и
+  `OPENAPI_DESCRIPTION` в `app.py` уточнены под нормализацию, поэтому после
+  правок описаний нужно перегенерировать `docs/openapi.json`
+  (`python3 -m fea openapi --output docs/openapi.json`; CLI-ключ `openapi`
+  без `--config`). `test_openapi_artifact_is_committed_and_current` сверяет
+  артефакт с генератором. `docs/permissions.md` и `docs/vision.md` обновлены.
+- **Тесты.** 49 тестов, `python3 -m unittest discover -s tests`.
+  `test_control.py` проверяет нормализацию через `/api/v1/tokens/validate`,
+  инъекцию `claim-kinds` в HTML и порядок ключей; `test_claims.py` —
+  `normalize_right_value`, `ACTION_KINDS`, `has()` на вручную собранных
+  claims. В `test_api.py` `issue.read: rw` теперь ожидается как `r`.
+- **Скриншоты `docs/screenshots/`.** Пересняты все 8 под новое UI
+  (read-only без `w`, write-only без `r`; `readonly-audit` исправлен на
+  честный read-only набор). Нетривиальный способ пересъёмки без Playwright:
+  временная БД `Database` в `/tmp/opencode/fea-demo/` с пользователями,
+  токенами и аудитом → `python3 -m fea --config ... serve` (важно:
+  `--config` ставится до подкоманды `serve`) → `chromium --headless=new
+  --remote-debugging-port=9222 --remote-allow-origins='*'` → Python
+  `websockets` CDP: `Emulation.setDeviceMetricsOverride`,
+  `Page.captureScreenshot` (`captureBeyondViewport` для полной страницы),
+  `Runtime.evaluate` для входа и вызовов глобальных `openTokenEditor`,
+  `switchTab`, `openForgejoModal`. Модалка прокручивается не через `window`,
+  а через `#token-modal.scrollTop`; для чистого `01-login` нужно
+  `Network.clearBrowserCookies` (профиль Chromium может сохранить сессию).
+  Для action-токенов в демо-БД `owner_user_id = NULL`, иначе в карточках
+  появляется лишнее «владелец admin» и ломается вёрстка сводки.
