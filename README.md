@@ -1,7 +1,8 @@
 # FEA — Forgejo Extended API
 
-Статус: v0.1 — реализовано управление ишуями, комментариями, лейблами и
-привязка ишуев к проектам через ограниченный FEA-токен.
+Статус: v0.2 — реализованы action/control API, web-UI FEA-пользователей,
+управление токенами и пользователями Forgejo, а также проекты уровня
+организации и уровня пользователя Forgejo.
 
 FEA — отдельный сервис-шлюз перед Forgejo, который даёт ИИ-агентам и автоматизации
 ограниченный API-доступ к возможностям Forgejo, включая те, для которых в текущей
@@ -59,9 +60,9 @@ FEA решает это как action-based шлюз: агент видит то
 ## Быстрый старт
 
 Требуется Python 3.11+ (зависимости: FastAPI, uvicorn, httpx, PyYAML,
-cryptography). Текущая реализация v0.1 написана на Python/FastAPI + SQLite
-(см. `docs/decisions.md`, ADR-012); Go-бинарник из ADR-006 остаётся
-альтернативой для последующей версии.
+cryptography, argon2-cffi, PyJWT). Текущая реализация v0.2 написана на
+Python/FastAPI + SQLite (см. `docs/decisions.md`, ADR-012); Go-бинарник из
+ADR-006 остаётся альтернативой для последующей версии.
 
 ```bash
 pip install -r requirements.txt
@@ -80,9 +81,18 @@ python -m fea fj-user add --cookie "session=..."
 python -m fea token create --name agent-issues --owner agent-issues \
   --forgejo-user 1 --claims-file claims.example.yml
 
-# запустить сервис
+# запустить сервис; при первом запуске создастся первичный администратор FEA
+# (логин admin, временный пароль печатается в stdout один раз — при входе его
+# нужно сменить)
 python -m fea serve
+
+# web-UI: http://127.0.0.1:8088/   (Swagger UI: /api/v1/docs)
 ```
+
+Управлять FEA можно через web-UI или control API: JWT FEA-пользователя,
+`Authorization: Bearer fea_ctl_...` (control token привязан к FEA-пользователю)
+или cookie-сессию с заголовком `X-FEA-CSRF`. Action-токен в control API не
+принимается, control-токен — в action API.
 
 Пример работы с API:
 
@@ -106,19 +116,26 @@ curl -sS -X DELETE "http://127.0.0.1:8088/api/v1/orgs/Acme/projects/1/issues/1?r
   -H "Authorization: Bearer $FEA_TOKEN"
 ```
 
-OpenAPI: `GET /api/v1/openapi.json` (Swagger UI — `/api/v1/docs`, корень `/`
-редиректит на неё). Схема содержит описание сервиса, теги по группам,
-описания эндпоинтов и параметров, схемы запросов/ответов, единый формат
-ошибок и Bearer-аутентификацию (`ActionToken`). Полный список ручек и DTO —
-в `docs/api.md`, чек-лист реализованного и запланированного — в
+OpenAPI: сгенерированная схема сохранена в репозитории —
+[`docs/openapi.json`](docs/openapi.json), обновляется командой
+`python -m fea openapi --output docs/openapi.json` и отдаётся по
+`GET /api/v1/openapi.json` (Swagger UI — `/api/v1/docs`, корень `/` отдаёт
+web-UI). Схема содержит auth/control API, action API, проекты организации и
+пользователя, схемы запросов/ответов, единый формат ошибок и security-схемы
+`ActionToken`, `ControlToken`, `FeaJWT`, `CookieSession`. Полный список ручек и
+DTO — в `docs/api.md`, чек-лист реализованного и запланированного — в
 `docs/status.md`.
+
+Проекты уровня пользователя доступны по `/api/v1/users/{username}/projects...`
+(через браузерные маршруты Forgejo `/{username}/-/projects`), org-эндпоинты
+`/api/v1/orgs/{org}/projects...` сохранены.
 
 ## Документация
 
 - [docs/vision.md](docs/vision.md) — виденье продукта: нейминг, web-UI, YAML прав, доступ в FEA.
 - [docs/architecture.md](docs/architecture.md) — архитектура, компоненты, поток запроса, деплой.
 - [docs/permissions.md](docs/permissions.md) — FEA-токены, права, бот-аккаунт, жизненный цикл.
-- [docs/status.md](docs/status.md) — что реализовано в v0.1, ограничения и план (v0.2/v0.3).
+- [docs/status.md](docs/status.md) — что реализовано в v0.2, ограничения и план (v0.3).
 - [docs/api.md](docs/api.md) — API FEA, ошибки, эндпоинты, фильтрация ответов.
 - [docs/security.md](docs/security.md) — модель угроз, cookie/cross-origin защита, аудит, тесты.
 - [docs/forgejo-notes.md](docs/forgejo-notes.md) — ограничения Forgejo и статус Project API.
@@ -131,27 +148,33 @@ OpenAPI: `GET /api/v1/openapi.json` (Swagger UI — `/api/v1/docs`, корень
 
 Подробный список реализованного и запланированного: [docs/status.md](docs/status.md).
 
-Реализовано в v0.1:
+Реализовано в v0.2:
 
-- action tokens `fea_act_<id>_<secret>` (SHA-256 в БД, constant-time
-  сравнение, срок действия, отзыв, перевыпуск, rate limit);
+- action/control-токены `fea_act_*`/`fea_ctl_*` (SHA-256 секрета, срок,
+  отзыв, перевыпуск, rate limit) и разделение плоскостей;
+- FEA-пользователи (`feaUser`): argon2id-пароли, роли `admin`/`user`,
+  первичный администратор с одноразовым временным паролем, JWT + HttpOnly
+  cookie `fea_session`, CSRF `X-FEA-CSRF`, смена/сброс пароля;
+- web-UI без сборщика: главный экран пользователей Forgejo с action-токенами,
+  добавление/обновление cookie, редактор токена с тумблерами `r`/`w`, сводкой
+  выдачи прав и YAML-редактором с двусторонней синхронизацией, пользователи
+  FEA, аудит;
+- control API: FEA-пользователи, пользователи Forgejo, токены, валидация YAML
+  claims, аудит;
 - claims YAML с валидацией (`.NET`-даты, `r`/`w`/`rw`/`x`, запрет
-  неизвестных claims/дубликатов/якорей/алиасов, опциональные ограничения
-  `repos` и `projects`);
-- Forgejo API-адаптер: ишуи (список/чтение/создание/обновление/закрытие/
-  удаление), комментарии, лейблы;
-- web-адаптер для проектов Forgejo 17.0.4 (шифрованная cookie, Cookie Jar,
-  `Sec-Fetch-Site: same-origin`/`Origin`, проверка результата по HTML-доске):
-  список проектов/доска, ишуи проекта, добавление/удаление/перемещение ишуя,
-  выбор колонки;
+  неизвестных claims/дубликатов/якорей/алиасов, `repos`/`projects`);
+- Forgejo API-адаптер (ишуи, комментарии, лейблы) и web-адаптер для проектов
+  уровня организации и уровня пользователя Forgejo 17.0.4;
 - DTO allowlist, единый формат ошибок, аудит без секретов, лимит тела,
-  нормализация пути, OpenAPI;
-- CLI: `keygen`, `fj-user add/list/check`, `token create/list/revoke/reissue`,
-  `audit list`, `serve`.
+  нормализация пути;
+- OpenAPI: артефакт `docs/openapi.json` в репозитории + `/api/v1/openapi.json`
+  и Swagger UI `/api/v1/docs`;
+- CLI: `keygen`, `serve`, `openapi`, `fj-user ...`, `fea-user ...`,
+  `token ...`, `audit list`.
 
-Не реализовано в v0.1 (следующие шаги): web-UI и FEA-пользователи с JWT,
-control API, несколько upstream-аккаунтов, официальный Project API (после
-обновления Forgejo), PostgreSQL.
+Не реализовано в v0.2 (следующие шаги): несколько upstream-аккаунтов,
+официальный Project API (после обновления Forgejo), метрики, idempotency key,
+PostgreSQL.
 
 Тесты (mock Forgejo + FastAPI TestClient):
 

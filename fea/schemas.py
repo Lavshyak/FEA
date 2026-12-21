@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class IssueCreate(BaseModel):
@@ -48,6 +48,76 @@ class ProjectIssueMove(BaseModel):
     repo: str = Field(min_length=1, max_length=255)
     column_id: int = Field(ge=1)
     sorting: int = Field(default=0, ge=0)
+
+
+# ---- FEA auth / control plane requests ----------------------------------
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
+
+
+class FeaUserCreate(BaseModel):
+    username: str = Field(
+        min_length=3,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$",
+    )
+    role: Literal["admin", "user"] = "user"
+    password: str | None = Field(default=None, min_length=8, max_length=256)
+
+
+class FeaUserUpdate(BaseModel):
+    role: Literal["admin", "user"] | None = None
+    status: Literal["active", "disabled"] | None = None
+
+
+class ForgejoCredentialsIn(BaseModel):
+    cookie: str = Field(min_length=1, max_length=16384)
+
+
+class TokenCreate(BaseModel):
+    kind: Literal["action", "control"] = "action"
+    name: str = Field(min_length=1, max_length=128)
+    description: str = Field(default="", max_length=1000)
+    forgejo_user_id: int | None = Field(default=None, ge=1)
+    claims_yaml: str | None = Field(default=None, max_length=70000)
+    claims: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_claims_source(self) -> "TokenCreate":
+        if (self.claims_yaml is None) == (self.claims is None):
+            raise ValueError("Provide exactly one of claims_yaml or claims")
+        return self
+
+
+class TokenUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=1000)
+    forgejo_user_id: int | None = Field(default=None, ge=1)
+    claims_yaml: str | None = Field(default=None, max_length=70000)
+    claims: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _at_most_one_claims_source(self) -> "TokenUpdate":
+        if self.claims_yaml is not None and self.claims is not None:
+            raise ValueError("Provide at most one of claims_yaml or claims")
+        return self
+
+
+class TokenValidateRequest(BaseModel):
+    claims_yaml: str = Field(min_length=1, max_length=70000)
+
+
+class TokenValidateOut(BaseModel):
+    claims: dict[str, Any]
+    claims_yaml: str
 
 
 # ---- response models (OpenAPI + DTO allowlist) --------------------------
@@ -138,7 +208,7 @@ class CommentOut(BaseModel):
 
 class ProjectOut(BaseModel):
     id: int = Field(description="ID проекта.")
-    owner: str = Field(description="Организация-владелец проекта.")
+    owner: str = Field(description="Владелец проекта: пользователь или организация.")
     title: str = Field(description="Название проекта.")
     state: str = Field(description="`open` или `closed`.")
     url: str | None = Field(
@@ -171,7 +241,7 @@ class ProjectColumnOut(BaseModel):
 
 class BoardOut(BaseModel):
     id: int = Field(description="ID проекта.")
-    owner: str = Field(description="Организация-владелец проекта.")
+    owner: str = Field(description="Владелец проекта: пользователь или организация.")
     title: str = Field(description="Название проекта.")
     columns: list[ProjectColumnOut] = Field(
         default_factory=list, description="Колонки доски в порядке отображения."
@@ -202,7 +272,7 @@ class ProjectListOut(BaseModel):
 
 class ProjectIssuesOut(BaseModel):
     project_id: int = Field(description="ID проекта.")
-    owner: str = Field(description="Организация-владелец проекта.")
+    owner: str = Field(description="Владелец проекта: пользователь или организация.")
     items: list[ProjectCardOut]
 
 
@@ -213,3 +283,154 @@ class ProjectRemovalOut(BaseModel):
     removed: bool = Field(
         description="`true`, если карточка была в проекте и удалена; `false` — её там не было."
     )
+
+
+# ---- FEA users, sessions, control plane responses -----------------------
+
+
+class FeaUserOut(BaseModel):
+    id: int = Field(description="ID пользователя FEA.")
+    username: str = Field(description="Логин пользователя FEA.")
+    role: str = Field(description="Роль: `admin` или `user`.")
+    status: str = Field(description="Статус: `active` или `disabled`.")
+    must_change_password: bool = Field(
+        description="Нужно ли сменить пароль при следующем входе."
+    )
+    created_at: str = Field(description="Дата создания (ISO 8601).")
+    updated_at: str = Field(description="Дата обновления (ISO 8601).")
+    last_login_at: str | None = Field(default=None, description="Последний вход.")
+    token_count: int | None = Field(
+        default=None, description="Количество токенов, принадлежащих пользователю."
+    )
+
+
+class FeaUserCreatedOut(FeaUserOut):
+    temporary_password: str = Field(
+        description="Временный пароль. Показывается один раз; при входе требуется смена."
+    )
+
+
+class FeaUserPasswordResetOut(BaseModel):
+    fea_user_id: int = Field(description="ID пользователя FEA.")
+    temporary_password: str = Field(
+        description="Новый временный пароль. Показывается один раз."
+    )
+    must_change_password: bool = Field(default=True)
+
+
+class FeaUserListOut(BaseModel):
+    items: list[FeaUserOut]
+
+
+class LoginOut(BaseModel):
+    access_token: str = Field(description="Короткоживущий JWT FEA-пользователя.")
+    token_type: str = Field(default="bearer", description="Тип токена: `bearer`.")
+    expires_at: str = Field(description="Срок действия JWT (ISO 8601).")
+    csrf_token: str = Field(
+        description="CSRF-токен для заголовка `X-FEA-CSRF` при cookie-аутентификации."
+    )
+    fea_user: FeaUserOut
+
+
+class SessionOut(BaseModel):
+    fea_user: FeaUserOut
+    csrf_token: str = Field(description="CSRF-токен для изменяющих запросов из UI.")
+    expires_at: str = Field(description="Срок действия текущей сессии (ISO 8601).")
+    via: str = Field(description="Способ аутентификации: `cookie`, `jwt` или `control_token`.")
+
+
+class LogoutOut(BaseModel):
+    ok: bool = Field(default=True)
+
+
+class PasswordChangedOut(BaseModel):
+    ok: bool = Field(default=True)
+    fea_user: FeaUserOut
+
+
+class ForgejoUserOut(BaseModel):
+    id: int = Field(description="ID пользователя Forgejo в FEA.")
+    base_url: str = Field(description="Базовый URL Forgejo.")
+    username: str = Field(description="Логин пользователя Forgejo.")
+    status: str = Field(description="Статус сессии: `active` или `expired`.")
+    expires_at: str | None = Field(default=None, description="Срок сессии, если известен.")
+    created_at: str = Field(description="Дата добавления (ISO 8601).")
+    updated_at: str = Field(description="Дата обновления сессии (ISO 8601).")
+
+
+class ForgejoUserListOut(BaseModel):
+    items: list[ForgejoUserOut]
+
+
+class TokenOut(BaseModel):
+    id: int = Field(description="ID токена.")
+    kind: str = Field(description="Вид: `action` или `control`.")
+    name: str = Field(description="Имя токена.")
+    description: str = Field(default="", description="Описание токена.")
+    owner_user_id: int | None = Field(
+        default=None, description="ID FEA-пользователя — владельца токена."
+    )
+    owner_username: str | None = Field(
+        default=None, description="Логин владельца токена (FEA user)."
+    )
+    forgejo_user_id: int | None = Field(
+        default=None, description="ID пользователя Forgejo для action-токена."
+    )
+    forgejo_username: str | None = Field(
+        default=None, description="Логин пользователя Forgejo."
+    )
+    token_prefix: str = Field(description="Публичный префикс без секрета.")
+    claims: dict[str, Any] = Field(description="Канонические claims токена.")
+    claims_yaml: str = Field(description="Канонический YAML claims.")
+    expires_at: str = Field(description="Срок действия (ISO 8601).")
+    created_at: str = Field(description="Дата создания (ISO 8601).")
+    revoked_at: str | None = Field(default=None, description="Дата отзыва, если отозван.")
+    last_used_at: str | None = Field(default=None, description="Последнее использование.")
+    status: str = Field(description="`active`, `expired` или `revoked`.")
+    remaining_seconds: int = Field(
+        default=0, description="Сколько секунд осталось до истечения (0 — истёк)."
+    )
+
+
+class TokenListOut(BaseModel):
+    items: list[TokenOut]
+
+
+class TokenCreatedOut(TokenOut):
+    token: str = Field(
+        description="Полный секрет токена. Возвращается только один раз при выпуске."
+    )
+
+
+class TokenReissuedOut(BaseModel):
+    token_id: int = Field(description="ID токена.")
+    token: str = Field(description="Новый секрет токена. Показывается один раз.")
+    token_prefix: str = Field(description="Публичный префикс нового секрета.")
+    expires_at: str = Field(description="Срок действия токена (ISO 8601).")
+
+
+class TokenRevokedOut(BaseModel):
+    id: int = Field(description="ID токена.")
+    revoked: bool = Field(
+        description="`true`, если токен отозван этим запросом; `false` — уже был отозван."
+    )
+
+
+class AuditEntryOut(BaseModel):
+    id: int
+    ts: str
+    token_id: int | None = None
+    actor_id: str | None = None
+    action: str | None = None
+    resource: str | None = None
+    method: str
+    path: str
+    outcome: str
+    status: int
+    error_code: str | None = None
+    latency_ms: int
+    ip: str | None = None
+
+
+class AuditListOut(BaseModel):
+    items: list[AuditEntryOut]

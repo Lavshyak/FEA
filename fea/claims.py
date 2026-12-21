@@ -209,6 +209,21 @@ def _validate_resource_list(value: Any, name: str) -> list[str]:
     return [v.strip() for v in value]
 
 
+def _top_level_key_lines(yaml_text: str) -> dict[str, int]:
+    """Best-effort line numbers of top-level mapping keys for error messages."""
+    try:
+        node = yaml.compose(yaml_text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return {}
+    if not isinstance(node, yaml.MappingNode):
+        return {}
+    lines: dict[str, int] = {}
+    for key_node, _value_node in node.value:
+        if isinstance(key_node, yaml.ScalarNode):
+            lines[str(key_node.value)] = key_node.start_mark.line + 1
+    return lines
+
+
 def parse_claims(
     yaml_text: str | bytes,
     *,
@@ -235,14 +250,26 @@ def parse_claims(
     if not isinstance(data, dict):
         raise ClaimsValidationError("Claims YAML must be a mapping")
 
+    key_lines = _top_level_key_lines(yaml_text)
     allowed_top = {"expiresAt", "forgejoAPIVersion", "repos", "projects", *_ACTION_SET}
     unknown = sorted(set(data.keys()) - allowed_top)
     if unknown:
-        raise ClaimsValidationError(f"Unknown claims: {', '.join(unknown)}")
+        rendered = [
+            f"{key} (line {key_lines[key]})" if key in key_lines else key
+            for key in unknown
+        ]
+        raise ClaimsValidationError(f"Unknown claims: {', '.join(rendered)}")
 
     if "expiresAt" not in data:
         raise ClaimsValidationError("expiresAt is required")
-    expires_at = parse_datetime(data["expiresAt"])
+    try:
+        expires_at = parse_datetime(data["expiresAt"])
+    except ClaimsValidationError as exc:
+        if "expiresAt" in key_lines:
+            raise ClaimsValidationError(
+                f"{exc.message} (line {key_lines['expiresAt']})"
+            ) from exc
+        raise
 
     current = now or datetime.now(timezone.utc)
     if require_future and expires_at <= current:
@@ -268,8 +295,9 @@ def parse_claims(
         if key in {"expiresAt", "forgejoAPIVersion", "repos", "projects"}:
             continue
         if not isinstance(value, str) or value not in _RIGHT_VALUES:
+            where = f" (line {key_lines[key]})" if key in key_lines else ""
             raise ClaimsValidationError(
-                f"Claim '{key}' must be one of: r, w, rw, x"
+                f"Claim '{key}' must be one of: r, w, rw, x{where}"
             )
         if value != "x":
             rights[key] = value

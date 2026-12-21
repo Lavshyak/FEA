@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FEA — управление токенами</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <section id="auth-view" class="auth-view">
+    <div class="auth-card">
+      <div class="brand-mark">FEA</div>
+      <h1>Вход в FEA</h1>
+      <p class="muted">Forgejo Extended API — управление action-токенами для агентов.</p>
+      <form id="login-form" novalidate>
+        <label class="field">
+          <span>Логин пользователя FEA</span>
+          <input id="login-username" name="username" autocomplete="username" required maxlength="100">
+        </label>
+        <label class="field">
+          <span>Пароль</span>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+        </label>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+        <button type="submit" class="btn primary wide" id="login-submit">Войти</button>
+      </form>
+      <p class="hint">Первичный администратор создаётся при первом запуске; его временный пароль печатается один раз в журнал запуска. Самостоятельной регистрации нет — пользователей создаёт администратор.</p>
+    </div>
+  </section>
+
+  <section id="password-view" class="auth-view" hidden>
+    <div class="auth-card">
+      <div class="brand-mark">FEA</div>
+      <h1>Смена пароля</h1>
+      <p class="muted" id="password-intro">При первом входе пароль нужно обязательно сменить.</p>
+      <form id="password-form" novalidate>
+        <label class="field">
+          <span>Текущий пароль</span>
+          <input id="password-current" type="password" autocomplete="current-password" required maxlength="256">
+        </label>
+        <label class="field">
+          <span>Новый пароль (не короче 8 символов)</span>
+          <input id="password-new" type="password" autocomplete="new-password" required minlength="8" maxlength="256">
+        </label>
+        <label class="field">
+          <span>Повторите новый пароль</span>
+          <input id="password-confirm" type="password" autocomplete="new-password" required minlength="8" maxlength="256">
+        </label>
+        <p id="password-error" class="form-error" role="alert" hidden></p>
+        <button type="submit" class="btn primary wide" id="password-submit">Сменить пароль</button>
+      </form>
+      <button type="button" class="btn ghost wide" id="password-logout">Выйти</button>
+    </div>
+  </section>
+
+  <section id="app-view" hidden>
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand"><span class="brand-mark small">FEA</span><span>Forgejo Extended API</span></div>
+        <nav class="tabs" aria-label="Разделы">
+          <button type="button" class="tab active" data-tab="tokens">Токены</button>
+          <button type="button" class="tab" data-tab="fea-users" id="tab-fea-users-btn" hidden>Пользователи FEA</button>
+          <button type="button" class="tab" data-tab="audit" id="tab-audit-btn" hidden>Аудит</button>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <span class="user-chip"><strong id="current-username"></strong><span id="current-role" class="role-badge"></span></span>
+        <button type="button" class="btn ghost small" id="logout-btn">Выйти</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section id="tab-tokens">
+        <div class="page-head">
+          <div>
+            <h1 id="tokens-title">Токены действий</h1>
+            <p class="muted" id="tokens-subtitle">Токены сгруппированы по пользователям Forgejo. Секреты показываются только один раз — при выпуске или перевыпуске.</p>
+          </div>
+          <button type="button" class="btn primary" id="add-forgejo-user-btn" hidden>+ Добавить пользователя Forgejo</button>
+        </div>
+        <div id="groups" class="groups"></div>
+        <div id="tokens-empty" class="empty" hidden>
+          <h2>Пока нет токенов</h2>
+          <p class="muted">Добавьте пользователя Forgejo по cookie, затем выпустите для него action-токен.</p>
+        </div>
+      </section>
+
+      <section id="tab-fea-users" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Пользователи FEA</h1>
+            <p class="muted">Люди, которые входят в web-UI. Пароли хранятся только как argon2id-хэш; временный пароль показывается один раз.</p>
+          </div>
+          <button type="button" class="btn primary" id="add-fea-user-btn">+ Создать пользователя FEA</button>
+        </div>
+        <div id="fea-users-list" class="panel-list"></div>
+      </section>
+
+      <section id="tab-audit" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Аудит</h1>
+            <p class="muted">Последние запросы к FEA. Секреты, cookie и пароли в журнал не пишутся.</p>
+          </div>
+          <button type="button" class="btn ghost" id="refresh-audit-btn">Обновить</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>Время</th><th>Кто</th><th>Действие</th><th>HTTP</th><th>Итог</th><th>Код</th><th>Задержка</th><th>Путь</th></tr>
+            </thead>
+            <tbody id="audit-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </section>
+
+  <!-- Token editor -->
+  <div id="token-modal" class="modal-overlay" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="token-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="token-modal-title">Новый токен</h2>
+          <p class="muted small" id="token-modal-subtitle">Тумблеры прав и YAML синхронизированы в обе стороны.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="token-modal" aria-label="Закрыть">×</button>
+      </div>
+      <form id="token-form" class="modal-body" novalidate>
+        <div class="grid-2">
+          <label class="field">
+            <span>Имя токена</span>
+            <input id="token-name" maxlength="128" required placeholder="например, agent-issues">
+          </label>
+          <label class="field">
+            <span>Описание</span>
+            <input id="token-description" maxlength="1000" placeholder="необязательно">
+          </label>
+        </div>
+        <div class="grid-2" id="token-binding-row">
+          <label class="field" id="token-kind-field">
+            <span>Вид токена</span>
+            <select id="token-kind">
+              <option value="action">Токен действий (action) — для Forgejo</option>
+              <option value="control">Токен управления (control) — для FEA</option>
+            </select>
+          </label>
+          <label class="field" id="token-forgejo-field">
+            <span>Пользователь Forgejo (владелец действия)</span>
+            <select id="token-forgejo-user"></select>
+          </label>
+        </div>
+
+        <fieldset class="claims-fieldset">
+          <legend>Права (claims)</legend>
+          <p class="muted small" id="claims-readonly-note" hidden>Только просмотр: изменять права и привязку к Forgejo может администратор.</p>
+          <div class="claims-layout">
+            <div id="claim-toggles" class="claim-toggles"></div>
+            <aside class="claim-summary" aria-live="polite">
+              <h3 id="claim-summary-title">Где ещё выдано право</h3>
+              <p class="muted small" id="claim-summary-empty">Нажмите на строку права, чтобы увидеть, у каких токенов оно уже есть.</p>
+              <ul id="claim-summary-list" class="summary-list"></ul>
+            </aside>
+          </div>
+        </fieldset>
+
+        <fieldset class="params-fieldset">
+          <legend>Срок, версия и ограничения</legend>
+          <div class="grid-2">
+            <label class="field">
+              <span><code>expiresAt</code> — ISO 8601 / .NET, UTC или с offset</span>
+              <input id="token-expires" placeholder="2027-03-01T00:00:00Z" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field">
+              <span><code>forgejoAPIVersion</code></span>
+              <input id="token-version" placeholder="17.0.4" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field">
+              <span><code>repos</code> — через запятую или с новой строки</span>
+              <textarea id="token-repos" rows="2" placeholder="Acme/app, Acme/*" spellcheck="false"></textarea>
+            </label>
+            <label class="field">
+              <span><code>projects</code> — через запятую или с новой строки</span>
+              <textarea id="token-projects" rows="2" placeholder="Acme/Board, alice/1" spellcheck="false"></textarea>
+            </label>
+          </div>
+          <p class="muted small">Пустые <code>repos</code>/<code>projects</code> означают отсутствие ограничения по ресурсу. Права без единого тумблера опускаются; <code>x</code> нормализуется в отсутствие права.</p>
+        </fieldset>
+
+        <div class="field">
+          <div class="yaml-label-row">
+            <span>YAML claims</span>
+            <span class="muted small">Канонический вид — разрежённый; комментарии при перегенерации из тумблеров теряются.</span>
+          </div>
+          <div class="yaml-wrap">
+            <pre id="yaml-lines" class="yaml-lines" aria-hidden="true"></pre>
+            <textarea id="token-yaml" class="yaml-input" rows="12" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+          </div>
+          <p id="yaml-error" class="field-error" role="alert" hidden></p>
+          <p id="yaml-status" class="field-ok" hidden>YAML валиден</p>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close="token-modal">Отмена</button>
+          <button type="submit" class="btn primary" id="token-save">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / update Forgejo cookie -->
+  <div id="forgejo-modal" class="modal-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="forgejo-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="forgejo-modal-title">Добавить пользователя Forgejo</h2>
+          <p class="muted small" id="forgejo-modal-subtitle">Cookie проверяется запросом к Forgejo и хранится только в зашифрованном виде.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="forgejo-modal" aria-label="Закрыть">×</button>
+      </div>
+      <form id="forgejo-form" class="modal-body" novalidate>
+        <label class="field">
+          <span>Cookie header</span>
+          <textarea id="forgejo-cookie" rows="4" required spellcheck="false" autocomplete="off" placeholder="session=..."></textarea>
+        </label>
+        <p class="hint">Вставьте значение заголовка Cookie целиком (можно с префиксом <code>Cookie:</code>). После сохранения cookie больше не показывается; для перепривязки используйте «Обновить cookie».</p>
+        <p id="forgejo-error" class="form-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close="forgejo-modal">Отмена</button>
+          <button type="submit" class="btn primary" id="forgejo-save">Проверить и сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add FEA user -->
+  <div id="fea-user-modal" class="modal-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fea-user-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="fea-user-modal-title">Создать пользователя FEA</h2>
+          <p class="muted small">Пользователь получит временный пароль; при первом входе его нужно сменить.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="fea-user-modal" aria-label="Закрыть">×</button>
+      </div>
+      <form id="fea-user-form" class="modal-body" novalidate>
+        <div class="grid-2">
+          <label class="field">
+            <span>Логин</span>
+            <input id="fea-user-username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,63}" placeholder="например, alice" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Роль</span>
+            <select id="fea-user-role">
+              <option value="user">user — только свои токены</option>
+              <option value="admin">admin — управление FEA</option>
+            </select>
+          </label>
+        </div>
+        <p id="fea-user-error" class="form-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close="fea-user-modal">Отмена</button>
+          <button type="submit" class="btn primary" id="fea-user-save">Создать</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- One-time secret -->
+  <div id="secret-modal" class="modal-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="secret-modal-title">
+      <div class="modal-head">
+        <h2 id="secret-modal-title">Секрет токена</h2>
+      </div>
+      <div class="modal-body">
+        <p class="warning-box" id="secret-warning">Секрет показывается один раз. Скопируйте его сейчас — позже восстановить или посмотреть его будет нельзя.</p>
+        <div class="secret-box">
+          <code id="secret-value"></code>
+        </div>
+        <p id="secret-copy-status" class="field-ok" hidden>Скопировано</p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="secret-copy">Скопировать</button>
+          <button type="button" class="btn primary" data-close="secret-modal">Готово</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm -->
+  <div id="confirm-modal" class="modal-overlay" hidden>
+    <div class="modal modal-small" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <div class="modal-head">
+        <h2 id="confirm-title">Подтвердите действие</h2>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-message"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="confirm-cancel">Отмена</button>
+          <button type="button" class="btn danger" id="confirm-ok">Подтвердить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

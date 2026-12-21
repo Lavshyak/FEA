@@ -125,8 +125,12 @@ class TestAuthAndService(FEATestBase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "ok")
         r = self.client.get("/", follow_redirects=False)
-        self.assertEqual(r.status_code, 307)
-        self.assertEqual(r.headers["location"], "/api/v1/docs")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/html", r.headers["content-type"])
+        self.assertIn("FEA", r.text)
+        # Swagger UI remains available at the dedicated docs route.
+        r = self.client.get("/api/v1/docs", follow_redirects=False)
+        self.assertEqual(r.status_code, 200)
 
     def test_me_and_auth_errors(self):
         r = self.client.get("/api/v1/me", headers=self.auth)

@@ -21,6 +21,7 @@ class MockForgejo:
         self.last_web_headers: dict[str, str] = {}
         self.last_bind_headers: dict[str, str] = {}
         self.last_bind_form: dict[str, list[str]] | None = None
+        self.web_paths: list[str] = []
         self._next_issue_id = 1000
         self._next_comment_id = 500
         self._next_label_id = 100
@@ -513,6 +514,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _dispatch_web(self, method: str, path: str, query: dict):
         mock = self.mock
+        mock.web_paths.append(path)
         if not path.startswith("/api/"):
             mock.last_web_headers = {k.lower(): v for k, v in self.headers.items()}
 

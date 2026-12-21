@@ -2,28 +2,50 @@ from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
-from .auth import AppState, RateLimiter, TokenContext, authenticate_action, get_app_state
+from .auth import (
+    AppState,
+    FEAUserContext,
+    RateLimiter,
+    TokenContext,
+    authenticate_action,
+    authenticate_control,
+    authenticate_control_ready,
+    get_app_state,
+)
 from .config import Settings, load_settings
 from .db import Database
 from .errors import FEAError
 from .forgejo.client import ForgejoAPIClient
 from .forgejo.web import WebSessionManager
+from .jwt_auth import SESSION_COOKIE_NAME
 from .schemas import (
+    AuditListOut,
     BoardOut,
     CommentCreate,
     CommentListOut,
     CommentOut,
     CommentUpdate,
     ErrorEnvelope,
+    FeaUserCreate,
+    FeaUserCreatedOut,
+    FeaUserListOut,
+    FeaUserOut,
+    FeaUserPasswordResetOut,
+    FeaUserUpdate,
+    ForgejoCredentialsIn,
+    ForgejoUserListOut,
+    ForgejoUserOut,
     HealthOut,
     IssueCreate,
     IssueListOut,
@@ -31,7 +53,12 @@ from .schemas import (
     IssueUpdate,
     LabelListOut,
     LabelsRequest,
+    LoginOut,
+    LoginRequest,
+    LogoutOut,
     MeOut,
+    PasswordChangeRequest,
+    PasswordChangedOut,
     ProjectIssueAdd,
     ProjectIssueMove,
     ProjectIssuesOut,
@@ -39,43 +66,72 @@ from .schemas import (
     ProjectOut,
     ProjectRemovalOut,
     ProjectCardOut,
+    SessionOut,
+    TokenCreate,
+    TokenCreatedOut,
+    TokenListOut,
+    TokenOut,
+    TokenReissuedOut,
+    TokenRevokedOut,
+    TokenUpdate,
+    TokenValidateOut,
+    TokenValidateRequest,
 )
+from .services import control as control_service
 from .services import issues as issue_service
 from .services import projects as project_service
 
 logger = logging.getLogger("fea")
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 OPENAPI_DESCRIPTION = """
 FEA (**Forgejo Extended API**) — action-based шлюз перед Forgejo для ИИ-агентов
-и автоматизаций.
+и автоматизаций, с web-UI и control API для управления токенами.
 
 Агент не получает cookie, пароль или персональный токен Forgejo. Он получает
 собственный action-токен FEA, в котором явно перечислены разрешённые действия
 и ресурсы. FEA проверяет claims и выполняет операцию от имени заранее
 настроенного аккаунта Forgejo: через официальный REST API, а для операций,
 которых в API ещё нет (проекты/доски Forgejo 17.0.4), — через ограниченный
-web-адаптер.
+web-адаптер. Проекты поддерживаются как на уровне организации, так и на уровне
+пользователя Forgejo (`/api/v1/users/{username}/projects...`).
 
 ## Аутентификация
 
-Все ручки, кроме `/api/v1/healthz`, требуют заголовок:
+- **Action API** (`/api/v1/repos/...`, `/api/v1/orgs/.../projects...`,
+  `/api/v1/users/.../projects...`, `/api/v1/me`): `Authorization: Bearer
+  fea_act_<id>_<secret>`.
+- **Control API** (`/api/v1/fea-users`, `/api/v1/forgejo-users`,
+  `/api/v1/tokens`, `/api/v1/audit`): JWT FEA-пользователя (`Authorization:
+  Bearer <JWT>`), control-токен `Authorization: Bearer fea_ctl_<id>_<secret>`
+  или HttpOnly cookie сессии web-UI `fea_session`. Для изменяющих запросов с
+  cookie обязателен заголовок `X-FEA-CSRF` (значение выдаёт `/api/v1/auth/login`
+  и `/api/v1/auth/session`).
+- `/api/v1/healthz`, `/api/v1/auth/login`, `/api/v1/openapi.json` и web-UI
+  доступны без аутентификации.
 
-```http
-Authorization: Bearer fea_act_<id>_<secret>
-```
-
-Токен проверяется по префиксу, SHA-256-хэшу секрета (constant-time), сроку
-действия, отзыву и rate limit. Control-токены `fea_ctl_*` не допускаются в
-action API.
+Control-токены не принимаются в action API, action-токены не принимаются в
+control API. Токены хранятся в БД только как SHA-256-хэш секрета и показываются
+один раз при выпуске/перевыпуске.
 
 ## Права (claims)
 
 Права выдаются в YAML и проверяются по принципу deny-by-default:
 
 - действия: `issue.*`, `issue.comment.*`, `issue.label.*`, `project.*`;
-- режимы: `r` — чтение, `w` — запись, `rw` — чтение и запись, `x` — запрет;
+- режимы: `r` — чтение, `w` — запись, `rw` — чтение и запись, `x` — запрет
+  (нормализуется в отсутствие claim);
+- обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;
 - необязательные ограничения `repos: ["Owner/repo", "Owner/*"]` и
   `projects: ["Owner/1", "Owner/ProjectName"]`.
+
+## Роли FEA-пользователей
+
+- `admin`: управляет пользователями FEA, пользователями Forgejo, любыми
+  токенами и смотрит аудит.
+- `user`: видит и управляет только своими токенами; чужие токены и список
+  пользователей Forgejo скрыты. Менять claims и привязку к Forgejo может только
+  администратор.
 
 ## Формат ошибок
 
@@ -86,15 +142,15 @@ action API.
 ```
 
 Основные коды: `INVALID_REQUEST`, `UNAUTHENTICATED`, `PERMISSION_DENIED`,
-`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `UPSTREAM_ERROR`,
-`UPSTREAM_UNAVAILABLE`, `UPSTREAM_SESSION_EXPIRED`.
+`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `PASSWORD_CHANGE_REQUIRED`,
+`UPSTREAM_ERROR`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_SESSION_EXPIRED`.
 
 ## DTO и безопасность
 
 Ответы формируются по allowlist: сырые поля Forgejo (внутренние ID,
 `repository`, `original_author`, `assets` и т.п.) наружу не отдаются.
-Cookie Forgejo хранится только в зашифрованном виде и агенту не раскрывается.
-Каждый запрос пишется в аудит-лог без секретов.
+Cookie Forgejo и пароли FEA-пользователей хранятся только в защищённом виде и
+никогда не возвращаются API. Каждый запрос пишется в аудит-лог без секретов.
 
 Подробная документация: `README.md` и каталог `docs/` репозитория.
 """
@@ -105,8 +161,24 @@ OPENAPI_TAGS = [
         "description": "Проверка доступности сервиса. Аутентификация не требуется.",
     },
     {
+        "name": "fea-auth",
+        "description": (
+            "Вход, сессия, обновление JWT, выход и смена пароля FEA-пользователя. "
+            "Web-UI использует HttpOnly cookie и CSRF-заголовок `X-FEA-CSRF`."
+        ),
+    },
+    {
         "name": "auth",
         "description": "Информация о текущем action-токене и его claims.",
+    },
+    {
+        "name": "control",
+        "description": (
+            "Control API: FEA-пользователи, пользователи Forgejo (cookie), "
+            "action/control-токены, валидация YAML claims и аудит. Недоступно "
+            "для action-токенов. Для cookie-сессии изменяющие запросы требуют "
+            "`X-FEA-CSRF`."
+        ),
     },
     {
         "name": "issues",
@@ -129,9 +201,9 @@ OPENAPI_TAGS = [
     {
         "name": "projects",
         "description": (
-            "Проекты и доски организации. В Forgejo 17.0.4 у проектов нет REST API, "
-            "поэтому FEA использует ограниченный web-адаптер и проверяет результат "
-            "повторным чтением доски."
+            "Проекты и доски уровня организации и уровня пользователя. "
+            "В Forgejo 17.0.4 у проектов нет REST API, поэтому FEA использует "
+            "ограниченный web-адаптер и проверяет результат повторным чтением доски."
         ),
     },
 ]
@@ -175,8 +247,34 @@ def _error_response(status: int, code: str, message: str, headers: dict | None =
     )
 
 
+_PUBLIC_OPERATIONS = {
+    "/api/v1/healthz",
+    "/api/v1/auth/login",
+}
+_AUTH_SESSION_PATHS = {
+    "/api/v1/auth/session",
+    "/api/v1/auth/refresh",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/password",
+}
+_CONTROL_PATHS = {
+    "/api/v1/fea-users",
+    "/api/v1/fea-users/{user_id}",
+    "/api/v1/fea-users/{user_id}/reset-password",
+    "/api/v1/forgejo-users",
+    "/api/v1/forgejo-users/{user_id}",
+    "/api/v1/forgejo-users/{user_id}/cookie",
+    "/api/v1/forgejo-users/{user_id}/check",
+    "/api/v1/tokens",
+    "/api/v1/tokens/validate",
+    "/api/v1/tokens/{token_id}",
+    "/api/v1/tokens/{token_id}/reissue",
+    "/api/v1/audit",
+}
+
+
 def _install_openapi(app: FastAPI) -> None:
-    """Add Bearer auth to the schema and mark protected operations."""
+    """Add auth schemes to the schema and mark protected operations."""
 
     def custom_openapi() -> dict[str, Any]:
         if app.openapi_schema:
@@ -197,17 +295,60 @@ def _install_openapi(app: FastAPI) -> None:
             "bearerFormat": "fea_act_<id>_<secret>",
             "description": (
                 "Action-токен FEA. Передаётся как `Authorization: Bearer "
-                "fea_act_<id>_<secret>`. Control-токены `fea_ctl_*` здесь не "
+                "fea_act_<id>_<secret>`. Control-токены, JWT и cookie здесь не "
                 "принимаются."
             ),
         }
+        schemes["ControlToken"] = {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "fea_ctl_<id>_<secret>",
+            "description": (
+                "Control-токен FEA, привязанный к FEA-пользователю. Даёт права "
+                "роли этого пользователя. В action API не принимается."
+            ),
+        }
+        schemes["FeaJWT"] = {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+            "description": (
+                "Короткоживущий JWT FEA-пользователя (`Authorization: Bearer "
+                "<JWT>`), полученный через `/api/v1/auth/login`."
+            ),
+        }
+        schemes["CookieSession"] = {
+            "type": "apiKey",
+            "in": "cookie",
+            "name": SESSION_COOKIE_NAME,
+            "description": (
+                "HttpOnly cookie сессии web-UI. Для POST/PATCH/PUT/DELETE "
+                "обязателен заголовок `X-FEA-CSRF` со значением из сессии."
+            ),
+        }
+        control_security: list[dict[str, list[str]]] = [
+            {"CookieSession": []},
+            {"FeaJWT": []},
+            {"ControlToken": []},
+        ]
+        session_security: list[dict[str, list[str]]] = [
+            {"CookieSession": []},
+            {"FeaJWT": []},
+        ]
         for path, operations in schema.get("paths", {}).items():
-            if not path.startswith("/api/v1/") or path == "/api/v1/healthz":
-                continue
             for method, operation in operations.items():
-                if method.lower() in {"get", "post", "put", "patch", "delete"} and isinstance(
+                if method.lower() not in {"get", "post", "put", "patch", "delete"} or not isinstance(
                     operation, dict
                 ):
+                    continue
+                if path in _PUBLIC_OPERATIONS:
+                    operation.pop("security", None)
+                    continue
+                if path in _CONTROL_PATHS:
+                    operation["security"] = control_security
+                elif path in _AUTH_SESSION_PATHS:
+                    operation["security"] = session_security
+                elif path.startswith("/api/v1/"):
                     operation["security"] = [{"ActionToken": []}]
         app.openapi_schema = schema
         return schema
@@ -220,6 +361,7 @@ def create_app(
     *,
     api_client: Any | None = None,
     web_manager: Any | None = None,
+    bootstrap_admin: bool = True,
 ) -> FastAPI:
     settings = settings or load_settings()
     db = Database(settings.db_path)
@@ -228,7 +370,10 @@ def create_app(
     app = FastAPI(
         title="FEA — Forgejo Extended API",
         version=__version__,
-        summary="Ограниченный action-based API к Forgejo для ИИ-агентов.",
+        summary=(
+            "Ограниченный action-based API к Forgejo для ИИ-агентов, "
+            "web-UI и control API управления токенами."
+        ),
         description=OPENAPI_DESCRIPTION,
         openapi_url="/api/v1/openapi.json",
         docs_url="/api/v1/docs",
@@ -250,6 +395,23 @@ def create_app(
         web=web_manager,
         limiter=RateLimiter(settings.default_rate_limit),
     )
+    if bootstrap_admin:
+        control_service.ensure_primary_admin(app.state.fea)
+    if _STATIC_DIR.is_dir():
+        app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+    else:  # pragma: no cover - packaging safety
+        logger.warning("Static UI directory is missing: %s", _STATIC_DIR)
+
+    def _set_session_cookie(response: Response, token: str) -> None:
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=token,
+            max_age=max(30, int(settings.jwt_ttl_seconds)),
+            httponly=True,
+            samesite="lax",
+            secure=bool(settings.cookie_secure),
+            path="/",
+        )
 
     @app.exception_handler(FEAError)
     async def handle_fea_error(request: Request, exc: FEAError) -> JSONResponse:
@@ -354,8 +516,8 @@ def create_app(
     # ---- service routes -------------------------------------------------
 
     @app.get("/", include_in_schema=False)
-    def root() -> RedirectResponse:
-        return RedirectResponse("/api/v1/docs")
+    def root() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "index.html")
 
     @app.get(
         "/api/v1/healthz",
@@ -391,6 +553,414 @@ def create_app(
             "expires_at": ctx.row["expires_at"],
             "claims": ctx.claims.canonical_dict(),
         }
+
+    # ---- FEA auth (web session / JWT) -----------------------------------
+
+    @app.post(
+        "/api/v1/auth/login",
+        tags=["fea-auth"],
+        summary="Вход FEA-пользователя",
+        description=(
+            "Проверяет логин и пароль, возвращает короткоживущий JWT и CSRF-токен "
+            "и устанавливает HttpOnly cookie `fea_session`. При первом входе "
+            "`fea_user.must_change_password=true` — до смены пароля control API "
+            "отвечает `403 PASSWORD_CHANGE_REQUIRED`."
+        ),
+        response_model=LoginOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def auth_login(
+        request: Request, response: Response, payload: LoginRequest
+    ) -> dict[str, Any]:
+        result = control_service.login(get_app_state(request), payload)
+        _set_session_cookie(response, result["access_token"])
+        return result
+
+    @app.get(
+        "/api/v1/auth/session",
+        tags=["fea-auth"],
+        summary="Текущая сессия FEA-пользователя",
+        description=(
+            "Возвращает FEA-пользователя, CSRF-токен и срок действия сессии по "
+            "cookie или Bearer JWT."
+        ),
+        response_model=SessionOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def auth_session(
+        request: Request, ctx: FEAUserContext = Depends(authenticate_control)
+    ) -> dict[str, Any]:
+        return control_service.session_info(get_app_state(request), ctx)
+
+    @app.post(
+        "/api/v1/auth/refresh",
+        tags=["fea-auth"],
+        summary="Обновить JWT и cookie сессии",
+        description=(
+            "Выпускает новый JWT и переустанавливает cookie. Доступно по cookie "
+            "или Bearer JWT; для cookie требуется `X-FEA-CSRF`."
+        ),
+        response_model=LoginOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def auth_refresh(
+        request: Request,
+        response: Response,
+        ctx: FEAUserContext = Depends(authenticate_control),
+    ) -> dict[str, Any]:
+        result = control_service.refresh_session(get_app_state(request), ctx)
+        _set_session_cookie(response, result["access_token"])
+        return result
+
+    @app.post(
+        "/api/v1/auth/logout",
+        tags=["fea-auth"],
+        summary="Выход из web-UI",
+        description=(
+            "Очищает cookie сессии. Для cookie-аутентификации требуется "
+            "`X-FEA-CSRF`."
+        ),
+        response_model=LogoutOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def auth_logout(
+        response: Response, ctx: FEAUserContext = Depends(authenticate_control)
+    ) -> dict[str, Any]:
+        response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return {"ok": True}
+
+    @app.post(
+        "/api/v1/auth/password",
+        tags=["fea-auth"],
+        summary="Сменить пароль FEA-пользователя",
+        description=(
+            "Меняет пароль текущего FEA-пользователя и снимает флаг "
+            "`must_change_password`. Для cookie-аутентификации требуется "
+            "`X-FEA-CSRF`."
+        ),
+        response_model=PasswordChangedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def auth_change_password(
+        request: Request,
+        payload: PasswordChangeRequest,
+        ctx: FEAUserContext = Depends(authenticate_control),
+    ) -> dict[str, Any]:
+        return control_service.change_password(
+            get_app_state(request), ctx, payload
+        )
+
+    # ---- control API ----------------------------------------------------
+
+    @app.get(
+        "/api/v1/fea-users",
+        tags=["control"],
+        summary="Список FEA-пользователей",
+        description="Доступно только роли `admin`.",
+        response_model=FeaUserListOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def list_fea_users(
+        request: Request, ctx: FEAUserContext = Depends(authenticate_control_ready)
+    ) -> dict[str, Any]:
+        return control_service.list_fea_users(get_app_state(request), ctx)
+
+    @app.post(
+        "/api/v1/fea-users",
+        status_code=201,
+        tags=["control"],
+        summary="Зарегистрировать FEA-пользователя",
+        description=(
+            "Создаёт FEA-пользователя с ролью `admin` или `user`. Временный "
+            "пароль возвращается один раз; при первом входе его нужно сменить."
+        ),
+        response_model=FeaUserCreatedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def create_fea_user(
+        request: Request,
+        payload: FeaUserCreate,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.create_fea_user(get_app_state(request), ctx, payload)
+
+    @app.patch(
+        "/api/v1/fea-users/{user_id}",
+        tags=["control"],
+        summary="Изменить роль или статус FEA-пользователя",
+        description="Нельзя оставить FEA без хотя бы одного активного администратора.",
+        response_model=FeaUserOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def update_fea_user(
+        request: Request,
+        user_id: int,
+        payload: FeaUserUpdate,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.update_fea_user(
+            get_app_state(request), ctx, user_id, payload
+        )
+
+    @app.post(
+        "/api/v1/fea-users/{user_id}/reset-password",
+        tags=["control"],
+        summary="Сбросить пароль FEA-пользователя",
+        description="Генерирует новый временный пароль и требует смену при входе.",
+        response_model=FeaUserPasswordResetOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def reset_fea_user_password(
+        request: Request,
+        user_id: int,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.reset_fea_user_password(
+            get_app_state(request), ctx, user_id
+        )
+
+    @app.get(
+        "/api/v1/forgejo-users",
+        tags=["control"],
+        summary="Список пользователей Forgejo",
+        description=(
+            "Возвращает подключённые аккаунты Forgejo без cookie и шифртекста. "
+            "Доступно только роли `admin`."
+        ),
+        response_model=ForgejoUserListOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def list_forgejo_users(
+        request: Request, ctx: FEAUserContext = Depends(authenticate_control_ready)
+    ) -> dict[str, Any]:
+        return control_service.list_forgejo_users(get_app_state(request), ctx)
+
+    @app.post(
+        "/api/v1/forgejo-users",
+        status_code=201,
+        tags=["control"],
+        summary="Добавить пользователя Forgejo по cookie",
+        description=(
+            "Проверяет cookie запросом к Forgejo, сохраняет её только в "
+            "зашифрованном виде и возвращает логин и статус сессии. Cookie в "
+            "ответ и аудит не попадает."
+        ),
+        response_model=ForgejoUserOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def add_forgejo_user(
+        request: Request,
+        payload: ForgejoCredentialsIn,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.add_forgejo_user(get_app_state(request), ctx, payload)
+
+    @app.get(
+        "/api/v1/forgejo-users/{user_id}",
+        tags=["control"],
+        summary="Получить пользователя Forgejo",
+        description="Метаданные подключённого аккаунта Forgejo без секретов.",
+        response_model=ForgejoUserOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def get_forgejo_user(
+        request: Request,
+        user_id: int,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.get_forgejo_user(get_app_state(request), ctx, user_id)
+
+    @app.post(
+        "/api/v1/forgejo-users/{user_id}/cookie",
+        tags=["control"],
+        summary="Обновить cookie пользователя Forgejo",
+        description=(
+            "Проверяет новую cookie и заменяет сохранённую сессию. Полезно после "
+            "истечения срока или перепривязки аккаунта."
+        ),
+        response_model=ForgejoUserOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def update_forgejo_user_cookie(
+        request: Request,
+        user_id: int,
+        payload: ForgejoCredentialsIn,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.update_forgejo_user_cookie(
+            get_app_state(request), ctx, user_id, payload
+        )
+
+    @app.post(
+        "/api/v1/forgejo-users/{user_id}/check",
+        tags=["control"],
+        summary="Проверить сессию пользователя Forgejo",
+        description="Проверяет cookie запросом `/api/v1/user` и обновляет статус.",
+        response_model=ForgejoUserOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def check_forgejo_user(
+        request: Request,
+        user_id: int,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.check_forgejo_user(
+            get_app_state(request), ctx, user_id
+        )
+
+    @app.get(
+        "/api/v1/tokens",
+        tags=["control"],
+        summary="Список токенов",
+        description=(
+            "Admin видит все токены, роль `user` — только свои. Секреты токенов "
+            "никогда не возвращаются."
+        ),
+        response_model=TokenListOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def list_tokens(
+        request: Request,
+        kind: str | None = Query(None, description="Фильтр: `action` или `control`."),
+        forgejo_user_id: int | None = Query(
+            None, description="Фильтр по ID пользователя Forgejo.", ge=1
+        ),
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.list_tokens(
+            get_app_state(request),
+            ctx,
+            kind=kind,
+            forgejo_user_id=forgejo_user_id,
+        )
+
+    @app.post(
+        "/api/v1/tokens",
+        status_code=201,
+        tags=["control"],
+        summary="Выпустить токен",
+        description=(
+            "Создаёт action-токен (требует `forgejo_user_id`) или control-токен "
+            "текущего FEA-пользователя. Claims передаются как `claims_yaml` или "
+            "`claims` (JSON-объект). Полный секрет возвращается один раз. "
+            "Доступно только роли `admin`."
+        ),
+        response_model=TokenCreatedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def create_token(
+        request: Request,
+        payload: TokenCreate,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.create_token(get_app_state(request), ctx, payload)
+
+    @app.post(
+        "/api/v1/tokens/validate",
+        tags=["control"],
+        summary="Проверить YAML claims",
+        description=(
+            "Валидирует YAML claims и возвращает канонический разрежённый вид. "
+            "Не сохраняет токен; используется редактором web-UI."
+        ),
+        response_model=TokenValidateOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def validate_token_claims(
+        request: Request,
+        payload: TokenValidateRequest,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.validate_token_claims(
+            get_app_state(request), ctx, payload
+        )
+
+    @app.get(
+        "/api/v1/tokens/{token_id}",
+        tags=["control"],
+        summary="Получить токен",
+        description="Метаданные и claims токена без секрета.",
+        response_model=TokenOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def get_token(
+        request: Request,
+        token_id: int,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.get_token(get_app_state(request), ctx, token_id)
+
+    @app.patch(
+        "/api/v1/tokens/{token_id}",
+        tags=["control"],
+        summary="Изменить токен",
+        description=(
+            "Меняет имя/описание; admin также может изменить claims, срок и "
+            "привязку к пользователю Forgejo. Секрет при этом не меняется — для "
+            "нового секрета используйте `POST .../reissue`."
+        ),
+        response_model=TokenOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def update_token(
+        request: Request,
+        token_id: int,
+        payload: TokenUpdate,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.update_token(
+            get_app_state(request), ctx, token_id, payload
+        )
+
+    @app.post(
+        "/api/v1/tokens/{token_id}/reissue",
+        tags=["control"],
+        summary="Перевыпустить секрет токена",
+        description=(
+            "Генерирует новый секрет при тех же claims; старый перестаёт "
+            "действовать сразу. Новый секрет показывается один раз."
+        ),
+        response_model=TokenReissuedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def reissue_token(
+        request: Request,
+        token_id: int,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.reissue_token(get_app_state(request), ctx, token_id)
+
+    @app.delete(
+        "/api/v1/tokens/{token_id}",
+        tags=["control"],
+        summary="Отозвать токен",
+        description="Отзывает токен; операция идемпотентна (`revoked=false`, если уже отозван).",
+        response_model=TokenRevokedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def revoke_token(
+        request: Request,
+        token_id: int,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.revoke_token(get_app_state(request), ctx, token_id)
+
+    @app.get(
+        "/api/v1/audit",
+        tags=["control"],
+        summary="Последние записи аудита",
+        description="Доступно только роли `admin`. Секреты в аудит не пишутся.",
+        response_model=AuditListOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def list_audit(
+        request: Request,
+        limit: int = Query(100, ge=1, le=500),
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.list_audit(
+            get_app_state(request), ctx, limit=limit
+        )
 
     # ---- issues ---------------------------------------------------------
 
@@ -882,6 +1452,160 @@ def create_app(
     ) -> dict[str, Any]:
         return project_service.move_issue_in_project(
             get_app_state(request), ctx, org, project_id, issue_index, payload
+        )
+
+    # ---- user-level projects -------------------------------------------
+
+    @app.get(
+        "/api/v1/users/{username}/projects",
+        tags=["projects"],
+        summary="Список проектов пользователя",
+        description=(
+            "Проекты уровня пользователя Forgejo (не организации). Использует "
+            "web-маршрут `/{username}/-/projects` и фильтр по claims `projects`. "
+            "Требует claim `project.read`."
+        ),
+        response_model=ProjectListOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def list_user_projects(
+        request: Request,
+        username: str,
+        state: str = Query("open", description="`open`, `closed` или `all`."),
+        q: str | None = Query(None, description="Поисковый запрос."),
+        sort: str | None = Query(
+            None, description="Сортировка: `oldest`, `recentupdate`, `leastupdate`."
+        ),
+        page: int = Query(1, description="Номер страницы, начиная с 1."),
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.list_projects(
+            get_app_state(request),
+            ctx,
+            username,
+            project_state=state,
+            q=q,
+            sort=sort,
+            page=page,
+        )
+
+    @app.get(
+        "/api/v1/users/{username}/projects/{project_id}",
+        tags=["projects"],
+        summary="Доска проекта пользователя",
+        description=(
+            "Возвращает проект уровня пользователя с колонками и карточками. "
+            "Требует claim `project.read` и доступ к проекту."
+        ),
+        response_model=BoardOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def get_user_project(
+        request: Request,
+        username: str,
+        project_id: int,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.get_project(
+            get_app_state(request), ctx, username, project_id
+        )
+
+    @app.get(
+        "/api/v1/users/{username}/projects/{project_id}/issues",
+        tags=["projects"],
+        summary="Ишуи проекта пользователя",
+        description=(
+            "Возвращает карточки ишуев проекта пользователя. Параметр `repo` "
+            "ограничивает выборку одним репозиторием этого пользователя. Требует "
+            "claim `project.issue.list`."
+        ),
+        response_model=ProjectIssuesOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def list_user_project_issues(
+        request: Request,
+        username: str,
+        project_id: int,
+        repo: str | None = Query(None, description="Фильтр: `repo` или `username/repo`."),
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.list_project_issues(
+            get_app_state(request), ctx, username, project_id, repo=repo
+        )
+
+    @app.post(
+        "/api/v1/users/{username}/projects/{project_id}/issues",
+        tags=["projects"],
+        summary="Добавить ишуй в проект пользователя",
+        description=(
+            "Привязывает ишуй репозитория пользователя к его проекту. Если указан "
+            "`column_id`, карточка перемещается в эту колонку. Требует claim "
+            "`project.issue.add` и доступ к репозиторию."
+        ),
+        response_model=ProjectCardOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def add_user_project_issue(
+        request: Request,
+        username: str,
+        project_id: int,
+        payload: ProjectIssueAdd,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.add_issue_to_project(
+            get_app_state(request), ctx, username, project_id, payload
+        )
+
+    @app.delete(
+        "/api/v1/users/{username}/projects/{project_id}/issues/{issue_index}",
+        tags=["projects"],
+        summary="Убрать ишуй из проекта пользователя",
+        description=(
+            "Отвязывает ишуй от проекта пользователя. Идемпотентно: `removed=false`, "
+            "если карточки в проекте не было. Требует claim `project.issue.remove`."
+        ),
+        response_model=ProjectRemovalOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def remove_user_project_issue(
+        request: Request,
+        username: str,
+        project_id: int,
+        issue_index: int,
+        repo: str = Query(..., description="Репозиторий: `repo` или `username/repo`."),
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.remove_issue_from_project(
+            get_app_state(request),
+            ctx,
+            username,
+            project_id,
+            issue_index,
+            repo=repo,
+        )
+
+    @app.post(
+        "/api/v1/users/{username}/projects/{project_id}/issues/{issue_index}/move",
+        tags=["projects"],
+        summary="Переместить ишуй в проекте пользователя",
+        description=(
+            "Перемещает карточку ишуя в указанную колонку и позицию проекта "
+            "пользователя. Требует claim `project.issue.move`; результат "
+            "проверяется повторным чтением доски."
+        ),
+        response_model=ProjectCardOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def move_user_project_issue(
+        request: Request,
+        username: str,
+        project_id: int,
+        issue_index: int,
+        payload: ProjectIssueMove,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.move_issue_in_project(
+            get_app_state(request), ctx, username, project_id, issue_index, payload
         )
 
     _install_openapi(app)

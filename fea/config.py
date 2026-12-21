@@ -23,6 +23,10 @@ class Settings:
     default_rate_limit: int = 60  # requests per minute per token
     request_timeout: float = 10.0
     audit_enabled: bool = True
+    jwt_ttl_seconds: int = 900
+    jwt_secret: str | None = None
+    cookie_secure: bool = False
+    primary_admin_username: str = "admin"
 
     @property
     def listen_host(self) -> str:
@@ -86,6 +90,10 @@ ENV_MAP: dict[str, tuple[str, type]] = {
     "FEA_DEFAULT_RATE_LIMIT": ("default_rate_limit", int),
     "FEA_REQUEST_TIMEOUT": ("request_timeout", float),
     "FEA_AUDIT_ENABLED": ("audit_enabled", bool),
+    "FEA_JWT_TTL_SECONDS": ("jwt_ttl_seconds", int),
+    "FEA_JWT_SECRET": ("jwt_secret", str),
+    "FEA_COOKIE_SECURE": ("cookie_secure", bool),
+    "FEA_PRIMARY_ADMIN_USERNAME": ("primary_admin_username", str),
 }
 
 

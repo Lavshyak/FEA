@@ -147,6 +147,83 @@ project.issue.add: w
             client.close()
             app.state.fea.api.close()
 
+    def test_cli_fea_user_and_control_token(self):
+        code, out, err = self.run_cli(
+            "fea-user", "create", "--username", "alice",
+            "--role", "admin", "--password", "InitialPass123!",
+        )
+        self.assertEqual(code, 0, err)
+        created = json.loads(out)
+        self.assertEqual(created["username"], "alice")
+        self.assertEqual(created["role"], "admin")
+        self.assertTrue(created["must_change_password"])
+        alice_id = int(created["id"])
+
+        code, out_list, _ = self.run_cli("fea-user", "list")
+        self.assertEqual(code, 0)
+        self.assertIn("alice", out_list)
+
+        code, out_ctl, err = self.run_cli(
+            "token", "create", "--kind", "control", "--name", "ctl-cli",
+            "--fea-user", str(alice_id),
+            "--claims-file", str(self.claims_path),
+        )
+        self.assertEqual(code, 0, err)
+        control_token = self.extract_token(out_ctl)
+        self.assertTrue(control_token.startswith("fea_ctl_"))
+
+        # Control token requires a FEA user reference.
+        code, _, err = self.run_cli(
+            "token", "create", "--kind", "control", "--name", "bad-ctl",
+            "--claims-file", str(self.claims_path),
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("--fea-user", err)
+
+        settings = load_settings(str(self.config_path))
+        app = create_app(settings)
+        client = TestClient(app)
+        try:
+            ctl_headers = {"Authorization": f"Bearer {control_token}"}
+            # Before changing the temporary password, control API is closed.
+            r = client.get("/api/v1/tokens", headers=ctl_headers)
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(r.json()["error"]["code"], "PASSWORD_CHANGE_REQUIRED")
+
+            r = client.post(
+                "/api/v1/auth/login",
+                json={"username": "alice", "password": "InitialPass123!"},
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            csrf = r.json()["csrf_token"]
+            r = client.post(
+                "/api/v1/auth/password",
+                headers={"X-FEA-CSRF": csrf},
+                json={
+                    "current_password": "InitialPass123!",
+                    "new_password": "ChangedPass456!",
+                },
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+
+            r = client.get("/api/v1/tokens", headers=ctl_headers)
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(
+                [item["name"] for item in r.json()["items"]], ["ctl-cli"]
+            )
+
+            code, out_reset, err = self.run_cli(
+                "fea-user", "reset-password", str(alice_id)
+            )
+            self.assertEqual(code, 0, err)
+            reset = json.loads(out_reset)
+            self.assertEqual(reset["fea_user_id"], alice_id)
+            self.assertTrue(reset["temporary_password"])
+            self.assertTrue(reset["must_change_password"])
+        finally:
+            client.close()
+            app.state.fea.api.close()
+
     def test_invalid_cookie_is_rejected(self):
         self.mock.session_valid = False
         code, out, err = self.run_cli(

@@ -11,9 +11,14 @@ from pathlib import Path
 from .auth import RateLimiter
 from .claims import ClaimsValidationError, parse_claims
 from .config import Settings, load_settings
-from .crypto import build_token, encrypt_json, hash_secret
+from .crypto import build_token, encrypt_json, generate_secret, hash_secret
 from .db import Database, iso, parse_iso, utcnow
 from .errors import FEAError
+from .passwords import (
+    generate_temporary_password,
+    hash_password,
+    validate_password_policy,
+)
 from .forgejo.web import (
     CookieValidationError,
     WebSessionManager,
@@ -111,6 +116,77 @@ def _cmd_fj_user_check(args: argparse.Namespace, settings: Settings, db: Databas
     return 0
 
 
+def _cmd_fea_user_list(settings: Settings, db: Database) -> int:
+    for user in db.list_fea_users():
+        print(
+            f"{user['id']}\t{user['username']}\t{user['role']}\t"
+            f"{user['status']}\tmust_change_password={bool(user['must_change_password'])}\t"
+            f"created_at={user['created_at']}"
+        )
+    return 0
+
+
+def _cmd_fea_user_create(args: argparse.Namespace, settings: Settings, db: Database) -> int:
+    username = args.username.strip()
+    if db.get_fea_user_by_username(username) is not None:
+        print(f"FEA user '{username}' already exists", file=sys.stderr)
+        return 1
+    password = args.password or generate_temporary_password()
+    if args.password:
+        try:
+            validate_password_policy(password, what="password")
+        except FEAError as exc:
+            print(f"Invalid password: {exc.message}", file=sys.stderr)
+            return 1
+    user = db.create_fea_user(
+        username=username,
+        password_hash=hash_password(password),
+        role=args.role,
+        must_change_password=True,
+    )
+    print(
+        json.dumps(
+            {
+                "id": user["id"],
+                "username": user["username"],
+                "role": user["role"],
+                "status": user["status"],
+                "must_change_password": True,
+                "temporary_password": password,
+                "temporary_password_shown_once": True,
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _cmd_fea_user_reset_password(args: argparse.Namespace, settings: Settings, db: Database) -> int:
+    target = db.get_fea_user(args.id)
+    if target is None:
+        print(f"FEA user {args.id} not found", file=sys.stderr)
+        return 1
+    password = generate_temporary_password()
+    db.update_fea_user(
+        args.id,
+        password_hash=hash_password(password),
+        must_change_password=True,
+    )
+    print(
+        json.dumps(
+            {
+                "fea_user_id": args.id,
+                "username": target["username"],
+                "temporary_password": password,
+                "must_change_password": True,
+                "temporary_password_shown_once": True,
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
 def _cmd_token_create(args: argparse.Namespace, settings: Settings, db: Database) -> int:
     if args.claims_file:
         claims_text = Path(args.claims_file).read_text(encoding="utf-8")
@@ -130,6 +206,9 @@ def _cmd_token_create(args: argparse.Namespace, settings: Settings, db: Database
         return 1
 
     if args.kind == "action":
+        if args.fea_user is not None:
+            print("--fea-user is only allowed for control tokens", file=sys.stderr)
+            return 1
         if args.forgejo_user is None:
             print("Action token requires --forgejo-user <id>", file=sys.stderr)
             return 1
@@ -138,20 +217,35 @@ def _cmd_token_create(args: argparse.Namespace, settings: Settings, db: Database
             print(f"Forgejo user {args.forgejo_user} not found", file=sys.stderr)
             return 1
         forgejo_user_id = args.forgejo_user
+        owner = args.owner
+        owner_user_id = None
     else:
+        if args.fea_user is None:
+            print("Control token requires --fea-user <id>", file=sys.stderr)
+            return 1
+        fea_user = db.get_fea_user(args.fea_user)
+        if fea_user is None:
+            print(f"FEA user {args.fea_user} not found", file=sys.stderr)
+            return 1
+        if fea_user["status"] != "active":
+            print(f"FEA user {args.fea_user} is not active", file=sys.stderr)
+            return 1
         forgejo_user_id = None
+        owner = fea_user["username"]
+        owner_user_id = int(fea_user["id"])
 
     row = db.create_token(
         kind=args.kind,
         name=args.name,
         description=args.description or "",
         claims_yaml=claims.canonical_yaml(),
-        owner=args.owner,
+        owner=owner,
         forgejo_user_id=forgejo_user_id,
+        owner_user_id=owner_user_id,
         expires_at=iso(claims.expires_at),
     )
     token_id = int(row["id"])
-    secret = secrets.token_hex(32)
+    secret = generate_secret()
     prefix = f"fea_{'act' if args.kind == 'action' else 'ctl'}_{token_id}_"
     token = build_token(args.kind, token_id, secret)
     db.set_token_secret(token_id, prefix, hash_secret(secret))
@@ -170,7 +264,7 @@ def _cmd_token_list(db: Database) -> int:
         print(
             f"{row['id']}\t{row['kind']}\t{row['name']}\t{row['owner']}\t"
             f"{row['token_prefix']}\t{row['expires_at']}\t{status}\t"
-            f"fj_user={row['forgejo_user_id']}"
+            f"fj_user={row['forgejo_user_id']}\towner_user_id={row.get('owner_user_id')}"
         )
     return 0
 
@@ -196,13 +290,21 @@ def _cmd_token_reissue(args: argparse.Namespace, settings: Settings, db: Databas
     if claims.expires_at <= utcnow():
         print("Token is expired; create a new token instead", file=sys.stderr)
         return 1
-    secret = secrets.token_hex(32)
+    secret = generate_secret()
     prefix = f"fea_{'act' if row['kind'] == 'action' else 'ctl'}_{args.id}_"
     db.reissue_token_secret(args.id, prefix, hash_secret(secret))
     token = build_token(row["kind"], args.id, secret)
     print("Old secret is invalidated immediately.")
     print("token (shown once, store it securely):")
     print(token)
+    return 0
+
+
+def _cmd_openapi(args: argparse.Namespace, settings: Settings) -> int:
+    from .openapi import write_openapi
+
+    output = write_openapi(args.output, settings)
+    print(f"OpenAPI written: {output}")
     return 0
 
 
@@ -232,6 +334,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--log-level", default="info")
     p_serve.set_defaults(func=lambda a, s, d: _cmd_serve(a))
 
+    p_openapi = sub.add_parser(
+        "openapi", help="Generate the OpenAPI schema and store it in the repository"
+    )
+    p_openapi.add_argument(
+        "--output",
+        default="docs/openapi.json",
+        help="Output file path (default: docs/openapi.json)",
+    )
+    p_openapi.set_defaults(func=lambda a, s, d: _cmd_openapi(a, s))
+
     p_fj = sub.add_parser("fj-user", help="Manage Forgejo users (sessions)")
     fj_sub = p_fj.add_subparsers(dest="fj_command", required=True)
 
@@ -247,6 +359,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_fj_check.add_argument("id", type=int)
     p_fj_check.set_defaults(func=lambda a, s, d: _cmd_fj_user_check(a, s, d))
 
+    p_fea = sub.add_parser("fea-user", help="Manage FEA users (web-UI accounts)")
+    fea_sub = p_fea.add_subparsers(dest="fea_command", required=True)
+
+    p_fea_list = fea_sub.add_parser("list", help="List FEA users")
+    p_fea_list.set_defaults(func=lambda a, s, d: _cmd_fea_user_list(s, d))
+
+    p_fea_create = fea_sub.add_parser("create", help="Create a FEA user")
+    p_fea_create.add_argument("--username", required=True)
+    p_fea_create.add_argument("--role", choices=["admin", "user"], default="user")
+    p_fea_create.add_argument("--password")
+    p_fea_create.set_defaults(func=lambda a, s, d: _cmd_fea_user_create(a, s, d))
+
+    p_fea_reset = fea_sub.add_parser("reset-password", help="Reset a FEA user password")
+    p_fea_reset.add_argument("id", type=int)
+    p_fea_reset.set_defaults(func=lambda a, s, d: _cmd_fea_user_reset_password(a, s, d))
+
     p_tok = sub.add_parser("token", help="Manage FEA tokens")
     tok_sub = p_tok.add_subparsers(dest="token_command", required=True)
 
@@ -256,6 +384,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tok_create.add_argument("--description", default="")
     p_tok_create.add_argument("--owner", default="cli")
     p_tok_create.add_argument("--forgejo-user", type=int)
+    p_tok_create.add_argument("--fea-user", type=int, help="FEA user id (required for control tokens)")
     p_tok_create.add_argument("--claims-file")
     p_tok_create.add_argument("--claims-stdin", action="store_true")
     p_tok_create.set_defaults(func=lambda a, s, d: _cmd_token_create(a, s, d))
@@ -284,8 +413,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     settings = load_settings(args.config)
-    db = Database(settings.db_path)
     try:
+        if args.command == "openapi":
+            return int(args.func(args, settings, None) or 0)
+        db = Database(settings.db_path)
         return int(args.func(args, settings, db) or 0)
     except FEAError as exc:
         print(f"Error: {exc.code}: {exc.message}", file=sys.stderr)

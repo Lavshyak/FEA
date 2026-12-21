@@ -3,8 +3,13 @@
 ## Общие правила
 
 - База: `/api/v1`
-- Аутентификация: `Authorization: Bearer <FEA-токен>`
+- Action API: `Authorization: Bearer fea_act_<id>_<secret>`
+- Control API: `Authorization: Bearer <JWT>` или `Bearer fea_ctl_<id>_<secret>`,
+  либо HttpOnly cookie `fea_session` (для изменяющих запросов нужен
+  `X-FEA-CSRF`)
 - Формат: JSON, UTF-8
+- Сгенерированная OpenAPI-спецификация хранится в репозитории:
+  [`openapi.json`](openapi.json) (`python -m fea openapi --output docs/openapi.json`)
 - Версионирование через `/api/v1`
 - Пагинация: `limit` (максимум ограничен правами токена), `cursor`/`page`
 - Все ответы — собственные DTO FEA, не сырой JSON Forgejo.
@@ -28,7 +33,8 @@
 |---:|---|---|
 | 400 | `INVALID_REQUEST` | Неверные параметры/тело |
 | 401 | `UNAUTHENTICATED` | Нет/неверный/истёкший FEA-токен |
-| 403 | `PERMISSION_DENIED` | Права недостаточно |
+| 403 | `PERMISSION_DENIED` | Права недостаточно / неверный CSRF |
+| 403 | `PASSWORD_CHANGE_REQUIRED` | Временный пароль ещё не сменён |
 | 404 | `NOT_FOUND` | Объект не найден или скрыт политикой |
 | 409 | `CONFLICT` | Конфликт состояния |
 | 413 | `INVALID_REQUEST` | Тело запроса больше лимита |
@@ -50,35 +56,57 @@ GET /api/v1/me               # токен/пользователь и его п�
 ### Аутентификация FEA
 
 ```text
-POST /api/v1/auth/login      # логин/пароль -> JWT
-POST /api/v1/auth/refresh
-POST /api/v1/auth/logout
+POST /api/v1/auth/login      # логин/пароль -> JWT, CSRF и HttpOnly cookie fea_session
+GET  /api/v1/auth/session    # текущий FEA-пользователь, CSRF, срок действия
+POST /api/v1/auth/refresh    # новый JWT/CSRF и переустановка cookie
+POST /api/v1/auth/logout     # очистка cookie
+POST /api/v1/auth/password   # смена пароля (снимает must_change_password)
 ```
 
 JWT — для web-UI и FEA-пользователей; action/control token — для
-автоматизации. Плоскости не взаимозаменяемы.
+автоматизации. Плоскости не взаимозаменяемы: action token не принимается в
+control API, control token не принимается в action API. Для cookie-сессии
+изменяющие запросы (`POST`/`PATCH`/`PUT`/`DELETE`) обязаны передавать
+`X-FEA-CSRF`. Пока `must_change_password=true`, control API отвечает
+`403 PASSWORD_CHANGE_REQUIRED`. Первичный администратор создаётся при первом
+запуске (`FEA_PRIMARY_ADMIN_USERNAME`, по умолчанию `admin`), его временный
+пароль печатается в stdout один раз.
 
 ### Управление (control plane)
 
-Требует JWT FEA-пользователя или `control token`; `action token` получает
-`403`.
+Требует JWT FEA-пользователя, cookie-сессию или `control token`; `action token`
+получает `403`. Роль `admin` управляет пользователями и любыми токенами; роль
+`user` видит и меняет только свои токены.
 
 ```text
 GET    /api/v1/fea-users
-POST   /api/v1/fea-users                  # admin: регистрация пользователя
-PATCH  /api/v1/fea-users/{id}
+POST   /api/v1/fea-users                  # admin: создать пользователя FEA
+PATCH  /api/v1/fea-users/{user_id}        # admin: роль/статус
+POST   /api/v1/fea-users/{user_id}/reset-password
+
 GET    /api/v1/forgejo-users
 POST   /api/v1/forgejo-users              # admin: добавить по cookie
-GET    /api/v1/tokens
-POST   /api/v1/tokens                     # claims: YAML или JSON
-PATCH  /api/v1/tokens/{id}
-POST   /api/v1/tokens/{id}/reissue
-DELETE /api/v1/tokens/{id}                # отзыв
+GET    /api/v1/forgejo-users/{user_id}
+POST   /api/v1/forgejo-users/{user_id}/cookie
+POST   /api/v1/forgejo-users/{user_id}/check
+
+GET    /api/v1/tokens                     # admin — все, user — только свои
+POST   /api/v1/tokens                     # admin: action/control, claims YAML или JSON
+POST   /api/v1/tokens/validate            # проверка YAML и канонизация
+GET    /api/v1/tokens/{token_id}
+PATCH  /api/v1/tokens/{token_id}
+POST   /api/v1/tokens/{token_id}/reissue
+DELETE /api/v1/tokens/{token_id}          # отзыв (идемпотентно)
+
+GET    /api/v1/audit                      # admin: последние записи аудита
 ```
 
 Тело создания токена — те же поля, что в YAML (см.
 [`vision.md`](vision.md), §4): `expiresAt`, `forgejoAPIVersion`, claims
-`r|w|rw|x`. Ответ содержит секрет один раз.
+`r|w|rw|x`. Ответ содержит секрет один раз. Для `action` требуется
+`forgejo_user_id`; для `control` он запрещён, а владельцем становится текущий
+FEA-пользователь. Cookie Forgejo и хэши паролей/секретов в ответы и аудит не
+попадают.
 
 ### Ишуи
 
@@ -152,13 +180,26 @@ project.issue.remove, project.issue.move
 (см. [forgejo-browser-api.md](forgejo-browser-api.md), раздел 4).
 
 ```text
+# проекты организации
 GET    /api/v1/orgs/{org}/projects
 GET    /api/v1/orgs/{org}/projects/{project_id}
 GET    /api/v1/orgs/{org}/projects/{project_id}/issues
 POST   /api/v1/orgs/{org}/projects/{project_id}/issues
 DELETE /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}?repo={repo}
 POST   /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}/move
+
+# проекты уровня пользователя Forgejo (не организации)
+GET    /api/v1/users/{username}/projects
+GET    /api/v1/users/{username}/projects/{project_id}
+GET    /api/v1/users/{username}/projects/{project_id}/issues
+POST   /api/v1/users/{username}/projects/{project_id}/issues
+DELETE /api/v1/users/{username}/projects/{project_id}/issues/{issue_index}?repo={repo}
+POST   /api/v1/users/{username}/projects/{project_id}/issues/{issue_index}/move
 ```
+
+Оба набора используют общую сервисную логику и браузерные маршруты Forgejo
+`/{owner}/-/projects...`; репозиторий в `repo` должен принадлежать тому же
+владельцу, что и проект.
 
 Добавление ишуя в проект:
 

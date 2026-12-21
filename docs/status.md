@@ -1,103 +1,89 @@
 # Статус реализации FEA
 
-Обновлено: 2026-12-21. Текущая версия: **v0.1**.
+Обновлено: 2026-12-21. Текущая версия: **v0.2**.
 
 Обозначения: ✅ — реализовано и покрыто тестами, 🚧 — частично / ограничение
 текущей версии, ⏳ — запланировано, ❌ — вне рамок.
 
-## v0.1 — что уже реализовано
+## v0.2 — что уже реализовано
 
-### Токены и права
+### Web-UI, FEA-пользователи и сессии
 
 | Возможность | Статус | Где |
 | --- | --- | --- |
-| Action-токены `fea_act_<id>_<secret>` | ✅ | `fea/crypto.py`, `fea/db.py`, `fea/auth.py` |
-| Хранение только SHA-256 секрета, constant-time сравнение | ✅ | `fea/crypto.py`, `fea/auth.py` |
-| Срок действия, отзыв, перевыпуск секрета | ✅ | `fea/db.py`, `fea/cli.py` |
-| Control-токены `fea_ctl_*` (выпуск и хранение) | 🚧 | выпускаются CLI, но control API и web-UI ещё нет; в action API не допускаются |
-| Claims YAML: `.NET`-даты, `r`/`w`/`rw`/`x` | ✅ | `fea/claims.py` |
-| Запрет неизвестных claims, дубликатов, якорей и алиасов | ✅ | `fea/claims.py` |
-| Ограничения `repos` и `projects` (scope, fnmatch) | ✅ | `fea/claims.py`, `fea/authz.py` |
-| Deny-by-default проверка прав на действие | ✅ | `fea/authz.py` |
-| Rate limit по токену | ✅ | `fea/auth.py` |
-| Квалифицированный нейминг (`fjUser`, `feaUser`, `owner`, `actToken`, `ctlToken`) | 🚧 | используется в коде/документации; сущности `feaUser` появятся с web-UI |
+| Web-UI без сборщика (`/`, `/static/*`): вход, смена пароля, токены, пользователи FEA, пользователи Forgejo, аудит | ✅ | `fea/static/`, `fea/app.py` |
+| FEA-пользователи (`feaUser`): таблица `fea_users`, роли `admin`/`user`, статус `active`/`disabled` | ✅ | `fea/db.py`, `fea/services/control.py` |
+| Пароли только как argon2id-хэш; политика длины и генерация временного пароля | ✅ | `fea/passwords.py` |
+| Первичный администратор при первом запуске: пароль печатается один раз в stdout, в БД только хэш, обязательная смена при входе | ✅ | `fea/services/control.py`, `fea/app.py` |
+| Регистрация пользователей администратором (самостоятельная регистрация отключена), сброс пароля, блокировка | ✅ | `POST/PATCH /api/v1/fea-users`, `POST .../reset-password` |
+| JWT FEA-пользователя (HS256, short-lived), HttpOnly/SameSite=Lax cookie `fea_session` | ✅ | `fea/jwt_auth.py`, `fea/auth.py`, `fea/app.py` |
+| `POST /api/v1/auth/login`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/password` | ✅ | `fea/app.py`, `fea/services/control.py` |
+| CSRF `X-FEA-CSRF` для изменяющих cookie-запросов, авто-refresh сессии в UI | ✅ | `fea/auth.py`, `fea/static/app.js` |
+| Пока пароль не сменён — control API отвечает `403 PASSWORD_CHANGE_REQUIRED` | ✅ | `fea/auth.py` |
+| Защита от потери последнего активного администратора | ✅ | `fea/services/control.py` |
 
-### Ишуи, комментарии, лейблы (официальный REST API Forgejo)
+### Control API
 
 | Возможность | Статус | Эндпоинт |
 | --- | --- | --- |
-| Список ишуев с фильтрами и пагинацией | ✅ | `GET /api/v1/repos/{owner}/{repo}/issues` |
-| Чтение ишуя | ✅ | `GET /api/v1/repos/{owner}/{repo}/issues/{index}` |
-| Создание ишуя | ✅ | `POST /api/v1/repos/{owner}/{repo}/issues` |
-| Обновление, закрытие и переоткрытие | ✅ | `PATCH /api/v1/repos/{owner}/{repo}/issues/{index}` |
-| Удаление ишуя | ✅ | `DELETE /api/v1/repos/{owner}/{repo}/issues/{index}` |
-| Список/создание/редактирование/удаление комментариев | ✅ | `.../issues/{index}/comments`, `.../comments/{id}` |
-| Список лейблов репозитория | ✅ | `GET /api/v1/repos/{owner}/{repo}/labels` |
-| Замена/добавление/снятие лейблов ишуя | ✅ | `PUT/POST/DELETE .../issues/{index}/labels...` |
-| DTO allowlist (сырые поля Forgejo не отдаются) | ✅ | `fea/dto.py`, `fea/schemas.py` |
+| Список/создание/изменение/сброс пароля FEA-пользователей | ✅ | `/api/v1/fea-users...` |
+| Список/чтение/добавление по cookie/обновление cookie/проверка сессии пользователей Forgejo | ✅ | `/api/v1/forgejo-users...` |
+| Action- и control-токены: список, создание, изменение, перевыпуск, отзыв | ✅ | `/api/v1/tokens...` |
+| Серверная валидация YAML claims с номерами строк, канонизация (`x` опускается) | ✅ | `POST /api/v1/tokens/validate` |
+| Секрет токена и временный пароль показываются один раз; `token_hash`/cookie/ciphertext не попадают в DTO и аудит | ✅ | `fea/services/control.py`, `fea/dto.py` |
+| Роль `user` видит/меняет только свои токены (имя/описание, перевыпуск, отзыв); claims и привязка к Forgejo — только `admin` | ✅ | `fea/services/control.py` |
+| Аудит без секретов, endpoint только для `admin` | ✅ | `GET /api/v1/audit` |
+| Разделение плоскостей: action token не принимается в control API, control token — в action API | ✅ | `fea/auth.py` |
+
+### Токены, права и action API
+
+| Возможность | Статус | Где |
+| --- | --- | --- |
+| Action-токены `fea_act_<id>_<secret>`, SHA-256 секрета, constant-time сравнение, срок, отзыв, перевыпуск | ✅ | `fea/crypto.py`, `fea/db.py`, `fea/auth.py` |
+| Control-токены `fea_ctl_<id>_<secret>`, привязаны к FEA-пользователю (`owner_id`/`owner_user_id`) | ✅ | `fea/services/control.py`, `fea/auth.py` |
+| Claims YAML: `.NET`-даты, `r`/`w`/`rw`/`x`, запрет неизвестных claims/дубликатов/якорей/алиасов | ✅ | `fea/claims.py` |
+| Ограничения `repos` и `projects` (scope, fnmatch), deny-by-default | ✅ | `fea/claims.py`, `fea/authz.py` |
+| Rate limit по токену, единый формат ошибок, лимит тела, нормализация пути | ✅ | `fea/auth.py`, `fea/app.py` |
+| Ишуи, комментарии, лейблы через официальный REST API Forgejo + DTO allowlist | ✅ | `fea/services/issues.py`, `fea/dto.py` |
 
 ### Проекты и доски (web-адаптер для Forgejo 17.0.4)
 
 | Возможность | Статус | Эндпоинт |
 | --- | --- | --- |
-| Список проектов организации (`open`/`closed`/`all`, фильтр по claims) | ✅ | `GET /api/v1/orgs/{org}/projects` |
-| Доска проекта: колонки и карточки | ✅ | `GET /api/v1/orgs/{org}/projects/{project_id}` |
-| Список ишуев проекта (фильтр по репозиторию) | ✅ | `GET /api/v1/orgs/{org}/projects/{project_id}/issues` |
-| Добавление ишуя в проект (по внутреннему `id` из REST API) | ✅ | `POST /api/v1/orgs/{org}/projects/{project_id}/issues` |
-| Добавление сразу в выбранную колонку (`column_id`) | ✅ | тот же эндпоинт + move |
-| Перемещение между колонками | ✅ | `POST /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}/move` |
-| Удаление из проекта (идемпотентно) | ✅ | `DELETE /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}?repo=...` |
-| Проверка результата по HTML-доске (защита от «проглоченного» `200 {"ok":true}`) | ✅ | `fea/services/projects.py` |
-| Шифрование cookie AES-GCM, Cookie Jar, `Sec-Fetch-Site`/`Origin` | ✅ | `fea/forgejo/web.py`, `fea/crypto.py` |
-| Истёкшая сессия → `expired` + `503 UPSTREAM_SESSION_EXPIRED` | ✅ | `fea/forgejo/web.py` |
-| Проекты уровня пользователя (не организации) | ⏳ | в v0.1 только `/{org}/-/projects` |
+| Проекты организации: список, доска, ишуи, добавление, перемещение, удаление | ✅ | `/api/v1/orgs/{org}/projects...` |
+| Проекты уровня пользователя Forgejo: список, доска, ишуи, добавление, перемещение, удаление | ✅ | `/api/v1/users/{username}/projects...` |
+| Web-маршруты Forgejo `/{owner}/-/projects`, `/{owner}/-/projects/{id}`, `POST /{owner}/{repo}/issues/projects` | ✅ | `fea/services/projects.py`, `fea/forgejo/web.py` |
+| Проверка результата повторным чтением HTML-доски (защита от «проглоченного» `200 {"ok":true}`) | ✅ | `fea/services/projects.py` |
+| Шифрование cookie AES-GCM, Cookie Jar, `Sec-Fetch-Site: same-origin`/`Origin`, `expired` + `503 UPSTREAM_SESSION_EXPIRED` | ✅ | `fea/forgejo/web.py`, `fea/crypto.py` |
 | Официальный Project API Forgejo | ⏳ | ждём релиз Forgejo с `read:project`/`write:project` |
 
-### Сервис, безопасность, наблюдаемость
+### OpenAPI, CLI и проверка
 
 | Возможность | Статус | Где |
 | --- | --- | --- |
-| Единый формат ошибок `{"error": {"code", "message"}}` | ✅ | `fea/errors.py`, `fea/app.py` |
-| Аудит каждого запроса без секретов | ✅ | `fea/app.py`, `fea/db.py` |
-| Лимит тела запроса (`413`) | ✅ | `fea/app.py` (по `Content-Length`) |
-| Нормализация/валидация пути, запрет `X-HTTP-Method-Override` и `Upgrade` | ✅ | `fea/app.py` |
-| OpenAPI `/api/v1/openapi.json`, Swagger UI `/api/v1/docs` | ✅ | `fea/app.py` |
-| Описания эндпоинтов, теги, схемы ответов и Bearer-аутентификация в OpenAPI | ✅ | `fea/app.py`, `fea/schemas.py` |
-| SQLite в WAL-режиме (`forgejo_users`, `tokens`, `audit_log`) | ✅ | `fea/db.py` |
-| CLI: `keygen`, `serve`, `fj-user add/list/check`, `token create/list/revoke/reissue`, `audit list` | ✅ | `fea/cli.py` |
-| Тесты на mock-сервере Forgejo (API + HTML-доски) | ✅ | `tests/` |
+| Сгенерированный OpenAPI лежит в репозитории: `docs/openapi.json` | ✅ | `fea/openapi.py`, `docs/openapi.json` |
+| Генерация/обновление схемы: `python -m fea openapi --output docs/openapi.json` | ✅ | `fea/cli.py` |
+| `/api/v1/openapi.json` и Swagger UI `/api/v1/docs`; схема содержит auth, control API, action API и user-level проекты | ✅ | `fea/app.py` |
+| Web-UI редактор токена: тумблеры `r`/`w`, сводка выдачи прав, YAML с номерами строк и двусторонней синхронизацией, блокировка сохранения при ошибке | ✅ | `fea/static/index.html`, `fea/static/app.js` |
+| CLI: `keygen`, `serve`, `openapi`, `fj-user ...`, `fea-user ...`, `token ...`, `audit list` | ✅ | `fea/cli.py` |
+| Тесты (mock Forgejo 17.0.4 + FastAPI TestClient) | ✅ | `tests/` |
 
-### Ограничения v0.1
+### Ограничения v0.2
 
-- Web-UI, FEA-пользователи (`feaUser`) и JWT-аутентификация не реализованы.
-- Control API (`fea_ctl_*`) не реализован — токены только выпускаются CLI.
-- Rate limit считается по action-токену, не по IP.
+- Rate limit считается по токену, не по IP.
 - Лимит тела проверяется по заголовку `Content-Length`.
-- Проекты поддерживаются только на уровне организации.
-- Один upstream-аккаунт Forgejo на action-токен.
 - Отдельного idempotency-key для POST нет (идемпотентны только проектные
-  добавление/удаление).
-
-## v0.2 — запланировано
-
-- [ ] Web-UI FEA и собственные FEA-пользователи: JWT, роли `admin`/`user`,
-  первичный администратор, регистрация только администратором.
-- [ ] Control API на `fea_ctl_*`: пользователи Forgejo, токены, claims,
-  аудит.
-- [ ] Редактор токена: тумблеры claims, сводка выдачи прав, YAML с
-  двусторонней синхронизацией и серверной валидацией, клонирование токена.
-- [ ] Список пользователей Forgejo с токенами, добавление/перепривязка cookie.
-- [ ] Несколько upstream-аккаунтов Forgejo.
-- [ ] Метрики (Prometheus) и расширенный healthcheck.
-- [ ] Idempotency key для POST-запросов.
-- [ ] Более гибкие правила пагинации и лимитов.
-- [ ] Rate limit по IP в дополнение к лимиту по токену.
-- [ ] Проекты уровня пользователя (если появятся в Forgejo 17.x).
+  добавление/удаление и отзыв токена).
+- HTML-доска Forgejo парсится ограниченным набором правил под 17.0.4.
+- Web-UI не требует сборщика и собирается из статических файлов.
 
 ## v0.3 — запланировано
 
 - [ ] Переход проектных операций на официальный API Forgejo, когда выйдет
   релиз с Project API; отключение web-адаптера для этих операций.
+- [ ] Метрики (Prometheus) и расширенный healthcheck.
+- [ ] Idempotency key для POST-запросов.
+- [ ] Rate limit по IP в дополнение к лимиту по токену.
 - [ ] Возможная поддержка Gitea как второго upstream.
 - [ ] Упаковка в один Go-бинарник (ADR-006) при необходимости.
 
@@ -115,7 +101,11 @@
 ```bash
 python3 -m unittest discover -s tests -v
 
-# OpenAPI и Swagger UI (после `python -m fea serve`)
-curl -sS http://127.0.0.1:8088/api/v1/openapi.json | python3 -m json.tool | head
-# браузер: http://127.0.0.1:8088/api/v1/docs
+# перегенерировать OpenAPI-артефакт в репозитории
+python3 -m fea openapi --output docs/openapi.json
+
+# запустить сервис и открыть web-UI / Swagger UI
+python3 -m fea serve
+# http://127.0.0.1:8088/                — web-UI FEA
+# http://127.0.0.1:8088/api/v1/docs     — Swagger UI
 ```

@@ -1,0 +1,945 @@
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from fea.app import create_app
+from fea.config import Settings
+from fea.crypto import decrypt_json, generate_secret, hash_secret
+from fea.db import Database
+from fea.jwt_auth import issue_access_token
+from fea.openapi import generate_openapi_document
+from fea.passwords import hash_password
+from tests.test_api import DEFAULT_CLAIMS, FEATestBase
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class ControlTestBase(FEATestBase):
+    def make_fea_user(
+        self,
+        username: str,
+        password: str = "Password123!",
+        *,
+        role: str = "admin",
+        status: str = "active",
+        must_change_password: bool = False,
+    ) -> dict:
+        return self.db.create_fea_user(
+            username=username,
+            password_hash=hash_password(password),
+            role=role,
+            status=status,
+            must_change_password=must_change_password,
+        )
+
+    def jwt_headers(self, user: dict) -> dict[str, str]:
+        token, _exp, _jti, _csrf = issue_access_token(self.settings, user)
+        return {"Authorization": f"Bearer {token}"}
+
+    def login(self, client: TestClient, username: str, password: str):
+        return client.post(
+            "/api/v1/auth/login",
+            json={"username": username, "password": password},
+        )
+
+    def create_db_token(
+        self,
+        *,
+        kind: str = "action",
+        name: str = "db-token",
+        owner_user_id: int | None = None,
+        forgejo_user_id: int | None = None,
+        claims_yaml: str = DEFAULT_CLAIMS,
+    ):
+        claims = self._parse_claims(claims_yaml)
+        row = self.db.create_token(
+            kind=kind,
+            name=name,
+            description="",
+            claims_yaml=claims.canonical_yaml(),
+            owner="test",
+            forgejo_user_id=forgejo_user_id if kind == "action" else None,
+            owner_user_id=owner_user_id,
+            expires_at=self._iso(claims),
+        )
+        secret = generate_secret()
+        prefix = f"fea_{'act' if kind == 'action' else 'ctl'}_{row['id']}_"
+        self.db.set_token_secret(int(row["id"]), prefix, hash_secret(secret))
+        from fea.crypto import build_token
+
+        token = build_token(kind, int(row["id"]), secret)
+        return token, self.db.get_token(int(row["id"]))
+
+    def _parse_claims(self, claims_yaml: str):
+        from fea.claims import parse_claims
+
+        return parse_claims(
+            claims_yaml, default_forgejo_version=self.settings.forgejo_version
+        )
+
+    def _iso(self, claims):
+        from fea.db import iso
+
+        return iso(claims.expires_at)
+
+
+class TestBootstrapAndAuth(ControlTestBase):
+    def test_bootstrap_primary_admin_prints_password_once_and_forces_change(self):
+        db_path = Path(self.tmp.name) / "bootstrap.db"
+        settings = Settings(
+            db_path=str(db_path),
+            forgejo_base_url=self.settings.forgejo_base_url,
+            forgejo_token="test-pat",
+            encryption_key="ab" * 32,
+            request_timeout=3.0,
+            default_rate_limit=1000,
+        )
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            app = create_app(settings)
+        client = TestClient(app)
+        try:
+            output = captured.getvalue()
+            match = re.search(
+                r"username=(\S+) temporary_password=(\S+)", output
+            )
+            self.assertIsNotNone(match, output)
+            username, password = match.groups()
+            self.assertEqual(username, "admin")
+            self.assertNotIn(password, output.replace(match.group(0), ""))
+
+            # Password is printed once; a second app start does not reprint it.
+            db = Database(str(db_path))
+            admin = db.get_fea_user_by_username(username)
+            self.assertIsNotNone(admin)
+            self.assertNotEqual(admin["password_hash"], password)
+            self.assertNotIn(password, admin["password_hash"])
+            self.assertTrue(admin["password_hash"].startswith("$argon2"))
+            self.assertEqual(admin["must_change_password"], 1)
+
+            r = self.login(client, username, "wrong-password")
+            self.assertEqual(r.status_code, 401)
+            self.assertEqual(r.json()["error"]["code"], "UNAUTHENTICATED")
+
+            r = self.login(client, username, password)
+            self.assertEqual(r.status_code, 200, r.text)
+            data = r.json()
+            self.assertTrue(data["fea_user"]["must_change_password"])
+            self.assertEqual(data["fea_user"]["username"], username)
+            set_cookie = r.headers.get("set-cookie", "")
+            self.assertIn("fea_session=", set_cookie)
+            self.assertIn("HttpOnly", set_cookie)
+            self.assertIn("SameSite=lax", set_cookie)
+            self.assertNotIn(password, r.text)
+
+            # Until the temporary password is changed, control API is closed.
+            r = client.get("/api/v1/tokens")
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(r.json()["error"]["code"], "PASSWORD_CHANGE_REQUIRED")
+
+            # Cookie-authenticated POST requires CSRF.
+            r = client.post(
+                "/api/v1/auth/password",
+                json={
+                    "current_password": password,
+                    "new_password": "NewPassword456!",
+                },
+            )
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+
+            csrf = data["csrf_token"]
+            r = client.post(
+                "/api/v1/auth/password",
+                headers={"X-FEA-CSRF": csrf},
+                json={
+                    "current_password": password,
+                    "new_password": "NewPassword456!",
+                },
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertFalse(r.json()["fea_user"]["must_change_password"])
+
+            # Old password no longer works, new one does.
+            other = TestClient(app)
+            try:
+                self.assertEqual(
+                    self.login(other, username, password).status_code, 401
+                )
+                r = self.login(other, username, "NewPassword456!")
+                self.assertEqual(r.status_code, 200, r.text)
+            finally:
+                other.close()
+
+            # Session cookie can refresh (with CSRF) and logout clears it.
+            r = client.post(
+                "/api/v1/auth/refresh", headers={"X-FEA-CSRF": csrf}
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            new_csrf = r.json()["csrf_token"]
+            self.assertNotEqual(new_csrf, csrf)
+            self.assertEqual(client.get("/api/v1/tokens").status_code, 200)
+            r = client.post(
+                "/api/v1/auth/logout", headers={"X-FEA-CSRF": new_csrf}
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(client.get("/api/v1/auth/session").status_code, 401)
+
+            # Second startup keeps the existing admin and does not print again.
+            captured2 = io.StringIO()
+            with contextlib.redirect_stdout(captured2):
+                app2 = create_app(settings)
+            try:
+                self.assertEqual(captured2.getvalue(), "")
+                admin_again = app2.state.fea.db.get_fea_user_by_username("admin")
+                self.assertEqual(admin_again["id"], admin["id"])
+                self.assertEqual(app2.state.fea.db.count_fea_users(), 1)
+            finally:
+                app2.state.fea.api.close()
+        finally:
+            client.close()
+            app.state.fea.api.close()
+
+    def test_cookie_session_csrf_and_jwt_session_endpoints(self):
+        admin = self.make_fea_user("ada", "AdminPass123!")
+        client = TestClient(self.app)
+        try:
+            r = self.login(client, "ada", "AdminPass123!")
+            self.assertEqual(r.status_code, 200, r.text)
+            payload = r.json()
+            csrf = payload["csrf_token"]
+
+            r = client.get("/api/v1/auth/session")
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json()["via"], "cookie")
+            self.assertEqual(r.json()["fea_user"]["username"], "ada")
+            self.assertEqual(r.json()["csrf_token"], csrf)
+            self.assertNotIn("password_hash", r.text)
+
+            # Cookie-authenticated writes need the CSRF header.
+            body = {
+                "kind": "control",
+                "name": "ctl-by-cookie",
+                "claims_yaml": DEFAULT_CLAIMS,
+            }
+            r = client.post("/api/v1/tokens", json=body)
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+            r = client.post(
+                "/api/v1/tokens",
+                headers={"X-FEA-CSRF": "wrong"},
+                json=body,
+            )
+            self.assertEqual(r.status_code, 403)
+            r = client.post(
+                "/api/v1/tokens", headers={"X-FEA-CSRF": csrf}, json=body
+            )
+            self.assertEqual(r.status_code, 201, r.text)
+            self.assertTrue(r.json()["token"].startswith("fea_ctl_"))
+
+            # JWT bearer works without a CSRF header.
+            headers = self.jwt_headers(admin)
+            r = client.get("/api/v1/tokens", headers=headers)
+            self.assertEqual(r.status_code, 200)
+            self.assertGreaterEqual(len(r.json()["items"]), 1)
+
+            # A disabled FEA user's JWT stops working.
+            self.db.update_fea_user(int(admin["id"]), status="disabled")
+            self.assertEqual(
+                client.get("/api/v1/tokens", headers=headers).status_code, 401
+            )
+        finally:
+            client.close()
+
+    def test_disabled_user_cannot_login(self):
+        self.make_fea_user("blocked", "Password123!", role="user", status="disabled")
+        client = TestClient(self.app)
+        try:
+            r = self.login(client, "blocked", "Password123!")
+            self.assertEqual(r.status_code, 401)
+        finally:
+            client.close()
+
+
+class TestControlUsersAndForgejoUsers(ControlTestBase):
+    def test_fea_users_admin_crud_and_guards(self):
+        admin = self.make_fea_user("ada", "AdminPass123!")
+        headers = self.jwt_headers(admin)
+        # Disable the bootstrap admin so ada is the only active admin.
+        bootstrap = self.db.get_fea_user_by_username("admin")
+        if bootstrap is not None:
+            self.db.update_fea_user(int(bootstrap["id"]), status="disabled")
+
+        r = self.client.get("/api/v1/fea-users", headers=headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        usernames = [item["username"] for item in r.json()["items"]]
+        self.assertIn("ada", usernames)
+        self.assertNotIn("password_hash", r.text)
+
+        r = self.client.post(
+            "/api/v1/fea-users",
+            headers=headers,
+            json={"username": "bob", "role": "user"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        created = r.json()
+        self.assertEqual(created["username"], "bob")
+        self.assertTrue(created["temporary_password"])
+        self.assertTrue(created["must_change_password"])
+        self.assertNotIn("password_hash", r.text)
+
+        # Duplicate username (case-insensitive) is a conflict.
+        r = self.client.post(
+            "/api/v1/fea-users",
+            headers=headers,
+            json={"username": "BOB", "role": "user"},
+        )
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json()["error"]["code"], "CONFLICT")
+
+        bob_id = int(created["id"])
+        # Cannot demote/disable the last active admin.
+        r = self.client.patch(
+            f"/api/v1/fea-users/{admin['id']}",
+            headers=headers,
+            json={"role": "user"},
+        )
+        self.assertEqual(r.status_code, 409)
+        r = self.client.patch(
+            f"/api/v1/fea-users/{admin['id']}",
+            headers=headers,
+            json={"status": "disabled"},
+        )
+        self.assertEqual(r.status_code, 409)
+
+        # Promote Bob; now demoting Bob back is allowed because Ada remains.
+        r = self.client.patch(
+            f"/api/v1/fea-users/{bob_id}",
+            headers=headers,
+            json={"role": "admin", "status": "active"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["role"], "admin")
+        r = self.client.patch(
+            f"/api/v1/fea-users/{bob_id}",
+            headers=headers,
+            json={"role": "user"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["role"], "user")
+
+        r = self.client.post(
+            f"/api/v1/fea-users/{bob_id}/reset-password", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["temporary_password"])
+        self.assertTrue(r.json()["must_change_password"])
+
+        # Non-admin users cannot administer FEA users.
+        bob = self.db.get_fea_user(bob_id)
+        assert bob is not None
+        bob_headers = self.jwt_headers(bob)
+        self.assertEqual(
+            self.client.get("/api/v1/fea-users", headers=bob_headers).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/fea-users",
+                headers=bob_headers,
+                json={"username": "carol", "role": "user"},
+            ).status_code,
+            403,
+        )
+
+    def test_forgejo_users_cookie_flow_hides_secrets(self):
+        admin = self.make_fea_user("ada", "AdminPass123!")
+        headers = self.jwt_headers(admin)
+
+        r = self.client.post(
+            "/api/v1/forgejo-users",
+            headers=headers,
+            json={"cookie": "session=valid-session"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        data = r.json()
+        self.assertEqual(data["username"], "bot")
+        self.assertEqual(data["status"], "active")
+        for forbidden in ("cookie", "session_ciphertext", "valid-session"):
+            self.assertNotIn(forbidden, r.text)
+        stored = self.db.get_forgejo_user(int(data["id"]))
+        self.assertNotIn("valid-session", stored["session_ciphertext"])
+        cookies = decrypt_json(
+            self.settings.cookie_key_bytes(), stored["session_ciphertext"]
+        )
+        self.assertEqual(cookies.get("session"), "valid-session")
+
+        r = self.client.get("/api/v1/forgejo-users", headers=headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(data["id"], [u["id"] for u in r.json()["items"]])
+        self.assertNotIn("session_ciphertext", r.text)
+        self.assertNotIn("valid-session", r.text)
+
+        r = self.client.get(f"/api/v1/forgejo-users/{data['id']}", headers=headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["username"], "bot")
+
+        # Reject a bad cookie without overwriting the existing session.
+        r = self.client.post(
+            f"/api/v1/forgejo-users/{data['id']}/cookie",
+            headers=headers,
+            json={"cookie": "session=wrong"},
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.db.get_forgejo_user(int(data["id"]))["status"], "active")
+
+        r = self.client.post(
+            f"/api/v1/forgejo-users/{data['id']}/cookie",
+            headers=headers,
+            json={"cookie": "session=valid-session"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+
+        r = self.client.post(
+            f"/api/v1/forgejo-users/{data['id']}/check", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+
+        self.mock.session_valid = False
+        try:
+            r = self.client.post(
+                f"/api/v1/forgejo-users/{data['id']}/check", headers=headers
+            )
+            self.assertEqual(r.status_code, 503)
+            self.assertEqual(r.json()["error"]["code"], "UPSTREAM_SESSION_EXPIRED")
+        finally:
+            self.mock.session_valid = True
+
+        # Non-admin cannot see or manage Forgejo users.
+        bob = self.make_fea_user("bob", role="user")
+        bob_headers = self.jwt_headers(bob)
+        self.assertEqual(
+            self.client.get("/api/v1/forgejo-users", headers=bob_headers).status_code,
+            403,
+        )
+
+
+class TestControlTokens(ControlTestBase):
+    def test_token_lifecycle_validation_and_plane_separation(self):
+        admin = self.make_fea_user("ada", "AdminPass123!")
+        headers = self.jwt_headers(admin)
+
+        # Validate YAML claims (no persistence, canonical sparse output).
+        r = self.client.post(
+            "/api/v1/tokens/validate",
+            headers=headers,
+            json={
+                "claims_yaml": (
+                    "expiresAt: 2099-03-01T03:00:00.0000000+03:00\n"
+                    "forgejoAPIVersion: \"17.0.4\"\n"
+                    "issue.read: r\n"
+                    "issue.delete: x\n"
+                    "projects: [\"Acme/Board\"]\n"
+                )
+            },
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["claims"]["expiresAt"], "2099-03-01T00:00:00Z")
+        self.assertNotIn("issue.delete", r.json()["claims"])
+        self.assertEqual(r.json()["claims"]["projects"], ["Acme/Board"])
+
+        r = self.client.post(
+            "/api/v1/tokens/validate",
+            headers=headers,
+            json={"claims_yaml": "expiresAt: 2099-01-01T00:00:00Z\nno.such: r\n"},
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("line 2", r.json()["error"]["message"])
+
+        # Create an action token; secret is shown once.
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=headers,
+            json={
+                "kind": "action",
+                "name": "agent",
+                "description": "issues agent",
+                "forgejo_user_id": self.fj_user["id"],
+                "claims_yaml": DEFAULT_CLAIMS,
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        created = r.json()
+        action_token = created["token"]
+        token_id = int(created["id"])
+        self.assertTrue(action_token.startswith(f"fea_act_{token_id}_"))
+        self.assertNotIn("token_hash", r.text)
+        self.assertEqual(created["owner_username"], "ada")
+        self.assertEqual(created["forgejo_username"], "bot")
+
+        r = self.client.get(f"/api/v1/tokens/{token_id}", headers=headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("token_hash", r.text)
+        self.assertNotIn(action_token, r.text)
+        r = self.client.get("/api/v1/tokens", headers=headers)
+        self.assertNotIn(action_token, r.text)
+        self.assertEqual(
+            self.db.get_token(token_id)["token_hash"],
+            hash_secret(action_token.split("_", 4)[-1]),
+        )
+
+        # Action token is rejected by control API; control token by action API.
+        action_headers = {"Authorization": f"Bearer {action_token}"}
+        r = self.client.get("/api/v1/tokens", headers=action_headers)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+        self.assertEqual(
+            self.client.get("/api/v1/me", headers=action_headers).status_code, 200
+        )
+
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=headers,
+            json={
+                "kind": "control",
+                "name": "ctl",
+                "claims": {
+                    "expiresAt": "2099-01-01T00:00:00Z",
+                    "forgejoAPIVersion": "17.0.4",
+                    "issue.read": "r",
+                },
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        control_token = r.json()["token"]
+        self.assertTrue(control_token.startswith("fea_ctl_"))
+        ctl_headers = {"Authorization": f"Bearer {control_token}"}
+        self.assertEqual(
+            self.client.get("/api/v1/tokens", headers=ctl_headers).status_code, 200
+        )
+        r = self.client.get("/api/v1/me", headers=ctl_headers)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+        r = self.client.post("/api/v1/auth/refresh", headers=ctl_headers)
+        self.assertEqual(r.status_code, 403)
+
+        # Action token requires a Forgejo user; control token forbids it.
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=headers,
+            json={
+                "kind": "action",
+                "name": "missing-fj",
+                "claims_yaml": DEFAULT_CLAIMS,
+            },
+        )
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=headers,
+            json={
+                "kind": "control",
+                "name": "bad-ctl",
+                "forgejo_user_id": self.fj_user["id"],
+                "claims_yaml": DEFAULT_CLAIMS,
+            },
+        )
+        self.assertEqual(r.status_code, 400)
+
+        # Update claims via JSON claims object.
+        new_yaml = (
+            "expiresAt: 2099-06-01T00:00:00Z\n"
+            "issue.read: r\n"
+            "projects: [\"Acme/Board\"]\n"
+        )
+        r = self.client.patch(
+            f"/api/v1/tokens/{token_id}",
+            headers=headers,
+            json={"name": "agent2", "claims_yaml": new_yaml},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["name"], "agent2")
+        self.assertEqual(r.json()["expires_at"], "2099-06-01T00:00:00Z")
+        self.assertEqual(r.json()["claims"]["issue.read"], "r")
+        self.assertNotIn("issue.create", r.json()["claims"])
+
+        # Reissue invalidates the old secret immediately.
+        r = self.client.post(
+            f"/api/v1/tokens/{token_id}/reissue", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        reissued = r.json()["token"]
+        self.assertNotEqual(reissued, action_token)
+        self.assertEqual(
+            self.client.get("/api/v1/me", headers=action_headers).status_code, 401
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {reissued}"}
+            ).status_code,
+            200,
+        )
+
+        # Revoke is idempotent; revoked token cannot be reissued.
+        r = self.client.delete(f"/api/v1/tokens/{token_id}", headers=headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["revoked"])
+        r = self.client.delete(f"/api/v1/tokens/{token_id}", headers=headers)
+        self.assertFalse(r.json()["revoked"])
+        r = self.client.post(
+            f"/api/v1/tokens/{token_id}/reissue", headers=headers
+        )
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json()["error"]["code"], "CONFLICT")
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {reissued}"}
+            ).status_code,
+            401,
+        )
+
+        r = self.client.get("/api/v1/tokens/999999", headers=headers)
+        self.assertEqual(r.status_code, 404)
+
+    def test_regular_user_sees_and_manages_only_own_tokens(self):
+        admin = self.make_fea_user("ada", "AdminPass123!", role="admin")
+        bob = self.make_fea_user("bob", "Password123!", role="user")
+        admin_headers = self.jwt_headers(admin)
+        bob_headers = self.jwt_headers(bob)
+
+        # Admin creates an action token owned by the admin and Bob's own token.
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=admin_headers,
+            json={
+                "kind": "action",
+                "name": "admin-agent",
+                "forgejo_user_id": self.fj_user["id"],
+                "claims_yaml": DEFAULT_CLAIMS,
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        admin_token_id = int(r.json()["id"])
+        bob_secret, bob_token = self.create_db_token(
+            name="bob-agent",
+            owner_user_id=int(bob["id"]),
+            forgejo_user_id=int(self.fj_user["id"]),
+        )
+
+        r = self.client.get("/api/v1/tokens", headers=bob_headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([t["id"] for t in r.json()["items"]], [bob_token["id"]])
+        self.assertNotIn("admin-agent", r.text)
+
+        # Foreign token is hidden (404).
+        r = self.client.get(f"/api/v1/tokens/{admin_token_id}", headers=bob_headers)
+        self.assertEqual(r.status_code, 404)
+
+        # Bob may rename/describe own token, but only admin changes claims.
+        r = self.client.patch(
+            f"/api/v1/tokens/{bob_token['id']}",
+            headers=bob_headers,
+            json={"name": "bob-agent-2", "description": "mine"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["name"], "bob-agent-2")
+        r = self.client.patch(
+            f"/api/v1/tokens/{bob_token['id']}",
+            headers=bob_headers,
+            json={"claims_yaml": DEFAULT_CLAIMS},
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=bob_headers,
+            json={
+                "kind": "control",
+                "name": "nope",
+                "claims_yaml": DEFAULT_CLAIMS,
+            },
+        )
+        self.assertEqual(r.status_code, 403)
+
+        # Reissue and revoke own tokens are allowed.
+        r = self.client.post(
+            f"/api/v1/tokens/{bob_token['id']}/reissue", headers=bob_headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        new_secret = r.json()["token"]
+        self.assertNotEqual(new_secret, bob_secret)
+        r = self.client.delete(
+            f"/api/v1/tokens/{bob_token['id']}", headers=bob_headers
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["revoked"])
+
+        # Admin sees all tokens and can manage Bob's token.
+        r = self.client.get("/api/v1/tokens", headers=admin_headers)
+        ids = [t["id"] for t in r.json()["items"]]
+        self.assertIn(admin_token_id, ids)
+        self.assertIn(bob_token["id"], ids)
+        r = self.client.patch(
+            f"/api/v1/tokens/{bob_token['id']}",
+            headers=admin_headers,
+            json={"claims_yaml": DEFAULT_CLAIMS},
+        )
+        self.assertEqual(r.status_code, 200)
+
+    def test_audit_admin_only_and_without_secrets(self):
+        admin = self.make_fea_user("ada", "AdminPass123!")
+        bob = self.make_fea_user("bob", "Password123!", role="user")
+        headers = self.jwt_headers(admin)
+
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=headers,
+            json={
+                "kind": "control",
+                "name": "audited",
+                "claims_yaml": DEFAULT_CLAIMS,
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        secret = r.json()["token"]
+        cookie_client = TestClient(self.app)
+        try:
+            r = self.login(cookie_client, "ada", "AdminPass123!")
+            self.assertEqual(r.status_code, 200)
+            jwt_token = r.json()["access_token"]
+        finally:
+            cookie_client.close()
+
+        r = self.client.get("/api/v1/audit", headers=headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        items = r.json()["items"]
+        self.assertTrue(items)
+        dump = json.dumps(items, ensure_ascii=False)
+        for secret_value in (secret, jwt_token, "AdminPass123!", "Password123!"):
+            self.assertNotIn(secret_value, dump)
+        self.assertNotIn("fea_session", dump)
+        self.assertIn("/api/v1/tokens", {item["path"] for item in items})
+
+        bob_headers = self.jwt_headers(bob)
+        self.assertEqual(
+            self.client.get("/api/v1/audit", headers=bob_headers).status_code, 403
+        )
+
+
+class TestUserLevelProjects(ControlTestBase):
+    def setUp(self):
+        super().setUp()
+        self.mock.add_repo("alice", "notes")
+        self.mock.add_project("alice", 2, "AliceBoard", [(1, "Todo"), (2, "Done")])
+
+    def test_user_projects_list_board_bind_move_remove(self):
+        r = self.client.get("/api/v1/users/alice/projects", headers=self.auth)
+        self.assertEqual(r.status_code, 200, r.text)
+        items = r.json()["items"]
+        self.assertEqual(
+            items,
+            [
+                {
+                    "id": 2,
+                    "owner": "alice",
+                    "title": "AliceBoard",
+                    "state": "open",
+                    "url": "/alice/-/projects/2",
+                }
+            ],
+        )
+
+        r = self.client.get("/api/v1/users/alice/projects/2", headers=self.auth)
+        self.assertEqual(r.status_code, 200, r.text)
+        board = r.json()
+        self.assertEqual(board["owner"], "alice")
+        self.assertEqual(board["title"], "AliceBoard")
+        self.assertEqual([c["title"] for c in board["columns"]], ["Todo", "Done"])
+
+        # Existing organization routes still work and stay isolated.
+        r = self.client.get("/api/v1/orgs/Acme/projects", headers=self.auth)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([p["owner"] for p in r.json()["items"]], ["Acme"])
+        r = self.client.get("/api/v1/users/alice/projects/1", headers=self.auth)
+        self.assertEqual(r.status_code, 404)
+
+        # Create an issue in Alice's repository and bind it to her project.
+        r = self.client.post(
+            "/api/v1/repos/alice/notes/issues",
+            headers=self.auth,
+            json={"title": "Alice issue"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json()["index"], 1)
+
+        r = self.client.post(
+            "/api/v1/users/alice/projects/2/issues",
+            headers=self.auth,
+            json={"repo": "notes", "issue_index": 1},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        card = r.json()
+        self.assertEqual(card["project_id"], 2)
+        self.assertEqual(card["repo"], "alice/notes")
+        self.assertEqual(card["column_title"], "Todo")
+        self.assertEqual(
+            self.mock.last_bind_form, {"id": ["2"], "issue_ids": ["1000"]}
+        )
+        self.assertIn("/alice/notes/issues/projects", self.mock.web_paths)
+        self.assertIn("/alice/-/projects", self.mock.web_paths)
+        self.assertIn("/alice/-/projects/2", self.mock.web_paths)
+        self.assertTrue(
+            self.mock.last_bind_headers.get("origin", "").startswith("http://127.0.0.1:")
+        )
+
+        r = self.client.get(
+            "/api/v1/users/alice/projects/2/issues",
+            headers=self.auth,
+            params={"repo": "notes"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(r.json()["items"]), 1)
+        self.assertEqual(r.json()["owner"], "alice")
+
+        # Move card to the second column.
+        r = self.client.post(
+            "/api/v1/users/alice/projects/2/issues/1/move",
+            headers=self.auth,
+            json={"repo": "alice/notes", "column_id": 2},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["column_title"], "Done")
+
+        # Adding with column_id moves immediately.
+        r = self.client.delete(
+            "/api/v1/users/alice/projects/2/issues/1",
+            headers=self.auth,
+            params={"repo": "notes"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["removed"])
+        self.assertEqual(
+            self.mock.last_bind_form, {"id": ["0"], "issue_ids": ["1000"]}
+        )
+        r = self.client.post(
+            "/api/v1/users/alice/projects/2/issues",
+            headers=self.auth,
+            json={"repo": "notes", "issue_index": 1, "column_id": 2},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["column_title"], "Done")
+
+    def test_user_project_rejects_repo_of_another_owner_and_checks_scope(self):
+        r = self.client.post(
+            "/api/v1/repos/Acme/app/issues",
+            headers=self.auth,
+            json={"title": "Acme issue"},
+        )
+        self.assertEqual(r.status_code, 201)
+        r = self.client.post(
+            "/api/v1/users/alice/projects/2/issues",
+            headers=self.auth,
+            json={"repo": "Acme/app", "issue_index": 1},
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["error"]["code"], "INVALID_REQUEST")
+
+        # A project scope for alice grants access; another owner's scope is denied.
+        allowed_yaml = """
+expiresAt: 2099-01-01T00:00:00Z
+forgejoAPIVersion: "17.0.4"
+projects: ["alice/AliceBoard"]
+project.read: r
+"""
+        allowed, _ = self.create_token(allowed_yaml, name="alice-scope")
+        allowed_headers = {"Authorization": f"Bearer {allowed}"}
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/users/alice/projects/2", headers=allowed_headers
+            ).status_code,
+            200,
+        )
+
+        denied_yaml = """
+expiresAt: 2099-01-01T00:00:00Z
+forgejoAPIVersion: "17.0.4"
+projects: ["Other/2"]
+project.read: r
+"""
+        denied, _ = self.create_token(denied_yaml, name="other-scope")
+        denied_headers = {"Authorization": f"Bearer {denied}"}
+        r = self.client.get(
+            "/api/v1/users/alice/projects/2", headers=denied_headers
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+
+
+class TestWebUIAndOpenAPI(ControlTestBase):
+    def test_static_ui_assets_served(self):
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/html", r.headers["content-type"])
+        html = r.text
+        self.assertIn('/static/app.js', html)
+        self.assertIn('/static/app.css', html)
+        self.assertIn("Пользователи FEA", html)
+        self.assertIn("Пользователь Forgejo", html)
+        self.assertIn("X-FEA-CSRF", self.client.get("/static/app.js").text)
+        js = self.client.get("/static/app.js")
+        self.assertEqual(js.status_code, 200)
+        css = self.client.get("/static/app.css")
+        self.assertEqual(css.status_code, 200)
+        self.assertIn("--red", css.text)
+
+    def test_openapi_artifact_is_committed_and_current(self):
+        artifact = REPO_ROOT / "docs" / "openapi.json"
+        self.assertTrue(artifact.exists(), "docs/openapi.json must be generated")
+        stored = json.loads(artifact.read_text(encoding="utf-8"))
+        generated = generate_openapi_document()
+        self.assertEqual(stored, generated)
+
+        r = self.client.get("/api/v1/openapi.json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), stored)
+
+        paths = stored["paths"]
+        schemes = stored["components"]["securitySchemes"]
+        for name in ("ActionToken", "ControlToken", "FeaJWT", "CookieSession"):
+            self.assertIn(name, schemes)
+        # Auth and control API are documented.
+        self.assertIn("/api/v1/auth/login", paths)
+        self.assertIsNone(paths["/api/v1/auth/login"]["post"].get("security"))
+        self.assertIn("/api/v1/fea-users", paths)
+        self.assertIn("/api/v1/forgejo-users", paths)
+        self.assertIn("/api/v1/tokens", paths)
+        self.assertIn("/api/v1/audit", paths)
+        control_security = paths["/api/v1/tokens"]["get"]["security"]
+        self.assertIn({"ControlToken": []}, control_security)
+        self.assertIn({"FeaJWT": []}, control_security)
+        self.assertIn({"CookieSession": []}, control_security)
+        # User-level projects are documented with action-token auth.
+        for path in (
+            "/api/v1/users/{username}/projects",
+            "/api/v1/users/{username}/projects/{project_id}",
+            "/api/v1/users/{username}/projects/{project_id}/issues",
+            "/api/v1/users/{username}/projects/{project_id}/issues/{issue_index}",
+            "/api/v1/users/{username}/projects/{project_id}/issues/{issue_index}/move",
+        ):
+            self.assertIn(path, paths)
+            for operation in paths[path].values():
+                self.assertEqual(operation["security"], [{"ActionToken": []}])
+        # Existing org-level project paths are preserved.
+        self.assertIn("/api/v1/orgs/{org}/projects", paths)
+
+
+if __name__ == "__main__":
+    unittest.main()
