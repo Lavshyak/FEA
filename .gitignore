@@ -7,3 +7,6 @@ cookie.key
 config.yml
 .env
 .venv/
+.idea
+.vscode
+.git
