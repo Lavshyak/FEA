@@ -17,6 +17,8 @@ from tests.mock_forgejo import MockForgejo, start_mock_forgejo
 DEFAULT_CLAIMS = """
 expiresAt: 2099-01-01T00:00:00Z
 forgejoAPIVersion: "17.0.4"
+repos: ["Acme/app", "alice/notes"]
+projects: ["Acme/Board", "Acme/1", "alice/AliceBoard", "alice/2"]
 issue.read: rw
 issue.create: w
 issue.update: rw
@@ -356,6 +358,7 @@ class TestPermissions(FEATestBase):
     def test_missing_claim_and_repo_scope(self):
         read_only = """
 expiresAt: 2099-01-01T00:00:00Z
+repos: ["Acme/app"]
 issue.read: r
 """
         token, _ = self.create_token(read_only, name="read-only")
@@ -382,6 +385,33 @@ issue.create: w
             json={"title": "x"},
         )
         self.assertEqual(r.status_code, 403)
+
+    def test_empty_repos_scope_denies_all_repos(self):
+        no_repos = """
+expiresAt: 2099-01-01T00:00:00Z
+issue.read: r
+"""
+        token, _ = self.create_token(no_repos, name="no-repos")
+        r = self.client.get(
+            "/api/v1/repos/Acme/app/issues",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+
+        empty_repos = """
+expiresAt: 2099-01-01T00:00:00Z
+repos: []
+issue.read: r
+"""
+        token2, _ = self.create_token(empty_repos, name="empty-repos")
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/repos/Acme/app/issues",
+                headers={"Authorization": f"Bearer {token2}"},
+            ).status_code,
+            403,
+        )
 
     def test_unknown_claim_token_is_unauthenticated(self):
         # Simulate a DB row whose claims were tampered with after issuance.
@@ -610,15 +640,31 @@ class TestProjects(FEATestBase):
         self.assertEqual(r2.status_code, 503)
 
     def test_project_permissions_and_scopes(self):
+        # Без allowlist projects не разрешён ни один проект: список пуст,
+        # доступ к конкретному проекту — 403.
+        no_projects = """
+expiresAt: 2099-01-01T00:00:00Z
+project.read: r
+"""
+        token0, _ = self.create_token(no_projects, name="proj-no-scope")
+        h0 = {"Authorization": f"Bearer {token0}"}
+        r = self.client.get("/api/v1/orgs/Acme/projects", headers=h0)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["items"], [])
+        r = self.client.get("/api/v1/orgs/Acme/projects/1", headers=h0)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+
         read_only = """
 expiresAt: 2099-01-01T00:00:00Z
+projects: ["Acme/Board"]
 project.read: r
 """
         token, _ = self.create_token(read_only, name="proj-read")
         h = {"Authorization": f"Bearer {token}"}
-        self.assertEqual(
-            self.client.get("/api/v1/orgs/Acme/projects", headers=h).status_code, 200
-        )
+        r = self.client.get("/api/v1/orgs/Acme/projects", headers=h)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(r.json()["items"]), 1)
         r = self.client.post(
             "/api/v1/orgs/Acme/projects/1/issues",
             headers=h,
@@ -636,6 +682,34 @@ project.issue.add: w
         r = self.client.post(
             "/api/v1/orgs/Acme/projects/1/issues",
             headers={"Authorization": f"Bearer {token2}"},
+            json={"repo": "app", "issue_index": 1},
+        )
+        self.assertEqual(r.status_code, 403)
+
+        # Есть проект, но нет repos — добавление ишуя запрещено.
+        no_repos = """
+expiresAt: 2099-01-01T00:00:00Z
+projects: ["Acme/Board"]
+project.issue.add: w
+"""
+        token4, _ = self.create_token(no_repos, name="proj-no-repos")
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects/1/issues",
+            headers={"Authorization": f"Bearer {token4}"},
+            json={"repo": "app", "issue_index": 1},
+        )
+        self.assertEqual(r.status_code, 403)
+
+        # Есть repo, но нет projects — добавление ишуя запрещено.
+        no_projects = """
+expiresAt: 2099-01-01T00:00:00Z
+repos: ["Acme/app"]
+project.issue.add: w
+"""
+        token5, _ = self.create_token(no_projects, name="proj-missing-scope")
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects/1/issues",
+            headers={"Authorization": f"Bearer {token5}"},
             json={"repo": "app", "issue_index": 1},
         )
         self.assertEqual(r.status_code, 403)

@@ -47,6 +47,8 @@ request_timeout: 3
             """
 expiresAt: 2099-01-01T00:00:00Z
 forgejoAPIVersion: "17.0.4"
+repos: ["Acme/app"]
+projects: ["Acme/1"]
 issue.read: rw
 issue.create: w
 project.issue.add: w

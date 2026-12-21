@@ -126,8 +126,9 @@ control API. Токены хранятся в БД только как SHA-256-�
   только `r` (`rw` → `r`, `w` отбрасывается), у действий только на запись —
   только `w` (`rw` → `w`, `r` отбрасывается);
 - обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;
-- необязательные ограничения `repos: ["Owner/repo", "Owner/*"]` и
-  `projects: ["Owner/1", "Owner/ProjectName"]`.
+- явные allowlist'ы ресурсов `repos: ["Owner/repo", "Owner/*"]` и
+  `projects: ["Owner/1", "Owner/ProjectName"]`: пустой или отсутствующий
+  список не разрешает ни один репозиторий/проект соответственно.
 
 ## Роли FEA-пользователей
 
@@ -1343,8 +1344,8 @@ def create_app(
         tags=["projects"],
         summary="Список проектов организации",
         description=(
-            "Возвращает проекты организации, отфильтрованные по claims "
-            "`projects`, если они заданы. Требует claim `project.read`."
+            "Возвращает только проекты организации, разрешённые claims "
+            "`projects` (пустой список — ни одного проекта). Требует claim `project.read`."
         ),
         response_model=ProjectListOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -1498,8 +1499,8 @@ def create_app(
         summary="Список проектов пользователя",
         description=(
             "Проекты уровня пользователя Forgejo (не организации). Использует "
-            "web-маршрут `/{username}/-/projects` и фильтр по claims `projects`. "
-            "Требует claim `project.read`."
+            "web-маршрут `/{username}/-/projects` и allowlist claims `projects` "
+            "(пустой список — ни одного проекта). Требует claim `project.read`."
         ),
         response_model=ProjectListOut,
         responses=COMMON_ERROR_RESPONSES,

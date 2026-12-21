@@ -106,6 +106,14 @@ project.issue.add: w
         self.assertFalse(claims.has("issue.read", "write"))
         self.assertTrue(claims.has("project.issue.add", "write"))
 
+    def test_empty_resource_scopes_deny_all(self):
+        claims = parse_claims(BASE)
+        self.assertEqual(claims.repos, [])
+        self.assertEqual(claims.projects, [])
+        self.assertFalse(claims.allows_repo("Acme", "app"))
+        self.assertFalse(claims.allows_project("Acme", 1, "Board"))
+        self.assertFalse(claims.allows_project("Acme", 1))
+
     def test_has_any(self):
         claims = parse_claims(BASE)
         self.assertTrue(claims.has_any(("issue.read", "issue.delete"), "read"))

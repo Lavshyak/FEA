@@ -238,8 +238,9 @@ claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007)
 - `fea/auth.py`, `fea/authz.py`, `fea/claims.py`, `fea/crypto.py` — action
   tokens `fea_act_<id>_<secret>` (SHA-256, constant-time), YAML claims
   (`r/w/rw/x`, `.NET`-даты, `x` нормализуется в отсутствие, запрет
-  неизвестных ключей/дубликатов/якорей/алиасов), опциональные ограничения
-  `repos`/`projects`, rate limit. Позже добавлены control-токены
+  неизвестных ключей/дубликатов/якорей/алиасов), allowlist-ресурсы
+  `repos`/`projects` (пустой список = запрет всех ресурсов, не «без
+  ограничений»), rate limit. Позже добавлены control-токены
   `fea_ctl_*`, JWT FEA-пользователей (`jwt_auth.py`), CSRF
   `X-FEA-CSRF`, `passwords.py` (argon2id).
 - `fea/services/control.py` — FEA-пользователи, пользователи Forgejo,
@@ -266,7 +267,7 @@ claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007)
 - `fea/cli.py` — `keygen`, `serve`, `openapi`, `fj-user add/list/check`,
   `fea-user create/list/reset-password`, `token create/list/revoke/reissue`,
   `audit list`.
-- `tests/` — 49 тестов на 2026-12-21 (`python3 -m unittest discover -s tests`):
+- `tests/` — 51 тест на 2026-12-21 (`python3 -m unittest discover -s tests`):
   mock Forgejo 17.0.4 (API + web), CRUD ишуев/комментариев/лейблов,
   привязка к проекту, колонки, swallowed 200, истёкшая сессия, права/
   scopes, claims YAML и категории r/w, control API, web-UI разметка,
@@ -373,7 +374,7 @@ PY
   (`python3 -m fea openapi --output docs/openapi.json`; CLI-ключ `openapi`
   без `--config`). `test_openapi_artifact_is_committed_and_current` сверяет
   артефакт с генератором. `docs/permissions.md` и `docs/vision.md` обновлены.
-- **Тесты.** 49 тестов, `python3 -m unittest discover -s tests`.
+- **Тесты.** 51 тест, `python3 -m unittest discover -s tests`.
   `test_control.py` проверяет нормализацию через `/api/v1/tokens/validate`,
   инъекцию `claim-kinds` в HTML и порядок ключей; `test_claims.py` —
   `normalize_right_value`, `ACTION_KINDS`, `has()` на вручную собранных
@@ -393,3 +394,20 @@ PY
   `Network.clearBrowserCookies` (профиль Chromium может сохранить сессию).
   Для action-токенов в демо-БД `owner_user_id = NULL`, иначе в карточках
   появляется лишнее «владелец admin» и ломается вёрстка сводки.
+
+## Ресурсные allowlist'ы (2026-12-21)
+
+- `Claims.allows_repo`/`allows_project` (`fea/claims.py`) — строгие
+  allowlist'ы: пустой или отсутствующий `repos`/`projects` возвращает
+  `False`, а не «разрешить всё». Права без подходящего ресурса дают `403`
+  (`list_projects` при пустом `projects` отдаёт `200` с пустым `items`,
+  как и при несовпадающем scope).
+- В UI (`fea/static/index.html`) и доках (`docs/api.md`,
+  `docs/permissions.md`, `claims.example.yml`, `README.md`, `app.py`
+  OpenAPI-описание) формулировка «пустые = без ограничения» заменена на
+  «пустой список = запрет всех ресурсов, перечисляйте явно».
+- Тестовые `DEFAULT_CLAIMS` в `tests/test_api.py` теперь содержат
+  `repos`/`projects` для всех мок-ресурсов; `tests/test_cli.py` — для
+  Acme/app и Acme/1. Добавлены проверки `403` при пустых `repos`/`projects`
+  (ишью, проектные операции, юнит-тесты `allows_*`). После правок описаний
+  OpenAPI перегенерирован `docs/openapi.json`.

@@ -42,7 +42,7 @@
 | Action-токены `fea_act_<id>_<secret>`, SHA-256 секрета, constant-time сравнение, срок, отзыв, перевыпуск | ✅ | `fea/crypto.py`, `fea/db.py`, `fea/auth.py` |
 | Control-токены `fea_ctl_<id>_<secret>`, привязаны к FEA-пользователю (`owner_id`/`owner_user_id`) | ✅ | `fea/services/control.py`, `fea/auth.py` |
 | Claims YAML: `.NET`-даты, `r`/`w`/`rw`/`x`, запрет неизвестных claims/дубликатов/якорей/алиасов | ✅ | `fea/claims.py` |
-| Ограничения `repos` и `projects` (scope, fnmatch), deny-by-default | ✅ | `fea/claims.py`, `fea/authz.py` |
+| Allowlist-ресурсы `repos` и `projects` (scope, fnmatch): пустой список = запрет всех ресурсов, deny-by-default | ✅ | `fea/claims.py`, `fea/authz.py` |
 | Rate limit по токену, единый формат ошибок, лимит тела, нормализация пути | ✅ | `fea/auth.py`, `fea/app.py` |
 | Ишуи, комментарии, лейблы через официальный REST API Forgejo + DTO allowlist | ✅ | `fea/services/issues.py`, `fea/dto.py` |
 

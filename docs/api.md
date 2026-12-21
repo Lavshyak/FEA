@@ -111,7 +111,9 @@ FEA-пользователь. Cookie Forgejo и хэши паролей/секр
 ### Ишуи
 
 Требуют action token (`fea_act_*`). Права проверяются по claims токена и
-опциональным ограничениям `repos`/`projects` из claims YAML.
+явным allowlist'ам `repos`/`projects` из claims YAML: пустой или
+отсутствующий список означает запрет всех репозиториев/проектов
+соответственно.
 
 ```text
 GET    /api/v1/repos/{owner}/{repo}/issues
@@ -169,9 +171,11 @@ project.read, project.issue.list, project.issue.add,
 project.issue.remove, project.issue.move
 ```
 
-Необязательные ключи claims YAML: `repos: ["Owner/repo", "Other/*"]`,
-`projects: ["Owner/1", "Owner/ProjectName"]` (если ключ отсутствует —
-ограничения по ресурсу нет, действует ACL Forgejo-аккаунта).
+Ключи claims YAML — явные allowlist'ы ресурсов: `repos: ["Owner/repo", "Other/*"]`
+и `projects: ["Owner/1", "Owner/ProjectName"]`. Если ключ отсутствует или список
+пуст, не разрешён ни один репозиторий/проект соответственно (deny-by-default);
+для действий над репозиторием/проектом ресурс нужно перечислить явно. Действует
+и ACL Forgejo-аккаунта.
 
 ### Проекты
 

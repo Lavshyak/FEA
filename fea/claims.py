@@ -174,8 +174,9 @@ class Claims:
         return any(self.has(a, mode) for a in actions)
 
     def allows_repo(self, owner: str, repo: str) -> bool:
+        # repos — явный allowlist: пустой список не разрешает ни один репозиторий.
         if not self.repos:
-            return True
+            return False
         full = f"{owner}/{repo}".lower()
         for pattern in self.repos:
             p = pattern.lower()
@@ -191,8 +192,9 @@ class Claims:
         project_id: int | str,
         title: str | None = None,
     ) -> bool:
+        # projects — явный allowlist: пустой список не разрешает ни один проект.
         if not self.projects:
-            return True
+            return False
         candidates = {
             f"{owner}/{project_id}".lower(),
             str(project_id).lower(),
