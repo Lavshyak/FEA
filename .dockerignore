@@ -1,0 +1,13 @@
+.git
+.idea
+.vscode
+.venv
+__pycache__
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+cookie.key
+config.yml
+.env
+tests/__pycache__

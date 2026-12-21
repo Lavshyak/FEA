@@ -89,6 +89,26 @@ python -m fea serve
 # web-UI: http://127.0.0.1:8088/   (Swagger UI: /api/v1/docs)
 ```
 
+### Запуск в Docker
+
+```bash
+cp .env.example .env   # при необходимости поправьте FEA_FORGEJO_BASE_URL/TOKEN
+docker compose up -d --build
+docker compose logs -f fea   # временный пароль admin печатается один раз при старте
+```
+
+- Образ: `Dockerfile` (Python 3.12 slim, непривилегированный пользователь `fea`,
+  healthcheck на `/api/v1/healthz`).
+- Данные (`fea.db`) и ключ шифрования (`cookie.key`) лежат в volume `fea-data`
+  (`/data`). Если `FEA_ENCRYPTION_KEY` не задан, ключ генерируется один раз
+  при первом старте.
+- По умолчанию порт публикуется только на `127.0.0.1:8088` (для reverse proxy
+  Caddy/nginx). Изменить: `FEA_BIND_ADDR=0.0.0.0 FEA_PORT=8088`.
+- `FEA_FORGEJO_BASE_URL` по умолчанию — `http://host.docker.internal:3000`
+  (Forgejo на хосте); если Forgejo в Docker-сети, укажите его имя/адрес.
+- CLI-команды в контейнере: `docker compose exec fea fj-user list`,
+  `docker compose exec fea token list` и т.д.
+
 Управлять FEA можно через web-UI или control API: JWT FEA-пользователя,
 `Authorization: Bearer fea_ctl_...` (control token привязан к FEA-пользователю)
 или cookie-сессию с заголовком `X-FEA-CSRF`. Action-токен в control API не
