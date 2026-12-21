@@ -106,6 +106,9 @@ docker compose logs -f fea   # временный пароль admin печат�
   Caddy/nginx). Изменить: `FEA_BIND_ADDR=0.0.0.0 FEA_PORT=8088`.
 - `FEA_FORGEJO_BASE_URL` по умолчанию — `http://host.docker.internal:3000`
   (Forgejo на хосте); если Forgejo в Docker-сети, укажите его имя/адрес.
+- Корневой URL-префикс: `FEA_ROOT_PATH=/fea` (по умолчанию пусто — корень
+  домена). Работает и для web-UI/OpenAPI, и для action/control API; в Caddy
+  то же значение маршрутизирует только `/fea` (см. `Caddyfile`).
 - CLI-команды в контейнере: `docker compose exec fea fj-user list`,
   `docker compose exec fea token list` и т.д.
 
@@ -116,10 +119,11 @@ docker compose logs -f fea   # временный пароль admin печат�
 docker compose -f docker-compose.caddy.yml up -d --build
 ```
 
-Caddy проксирует `https://$FEA_DOMAIN` на `fea:8088`, сертификаты хранятся в
-volume `caddy-data`; `FEA_COOKIE_SECURE` по умолчанию `true`. Для локальной
-проверки можно указать `FEA_DOMAIN=localhost` (Caddy выпустит внутренний
-сертификат).
+Caddy проксирует `https://$FEA_DOMAIN` (или `https://$FEA_DOMAIN$FEA_ROOT_PATH/`,
+если задан `FEA_ROOT_PATH`, например `/fea`) на `fea:8088`, сертификаты
+хранятся в volume `caddy-data`; `FEA_COOKIE_SECURE` по умолчанию `true`. Для
+локальной проверки можно указать `FEA_DOMAIN=localhost` (Caddy выпустит
+внутренний сертификат).
 
 Управлять FEA можно через web-UI или control API: JWT FEA-пользователя,
 `Authorization: Bearer fea_ctl_...` (control token привязан к FEA-пользователю)

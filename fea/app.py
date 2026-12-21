@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -23,7 +23,7 @@ from .auth import (
     authenticate_control_ready,
     get_app_state,
 )
-from .config import Settings, load_settings
+from .config import Settings, load_settings, normalize_root_path
 from .db import Database
 from .errors import FEAError
 from .forgejo.client import ForgejoAPIClient
@@ -273,7 +273,7 @@ _CONTROL_PATHS = {
 }
 
 
-def _install_openapi(app: FastAPI) -> None:
+def _install_openapi(app: FastAPI, root_path: str = "") -> None:
     """Add auth schemes to the schema and mark protected operations."""
 
     def custom_openapi() -> dict[str, Any]:
@@ -285,7 +285,7 @@ def _install_openapi(app: FastAPI) -> None:
             description=app.description,
             routes=app.routes,
             tags=OPENAPI_TAGS,
-            servers=[{"url": "/", "description": "Текущий хост FEA"}],
+            servers=[{"url": root_path or "/", "description": "Текущий хост FEA"}],
         )
         components = schema.setdefault("components", {})
         schemes = components.setdefault("securitySchemes", {})
@@ -364,6 +364,7 @@ def create_app(
     bootstrap_admin: bool = True,
 ) -> FastAPI:
     settings = settings or load_settings()
+    settings.root_path = normalize_root_path(settings.root_path)
     db = Database(settings.db_path)
     api = api_client or ForgejoAPIClient(settings)
 
@@ -410,7 +411,7 @@ def create_app(
             httponly=True,
             samesite="lax",
             secure=bool(settings.cookie_secure),
-            path="/",
+            path=settings.root_path or "/",
         )
 
     @app.exception_handler(FEAError)
@@ -443,6 +444,24 @@ def create_app(
         started = time.perf_counter()
         state: AppState = request.app.state.fea
         early: JSONResponse | None = None
+
+        # Публичный URL-префикс (root_path): выставляем scope["root_path"] и
+        # приводим путь к виду с префиксом, чтобы Starlette/FastAPI одинаково
+        # обрабатывали и /fea/..., и запросы без префикса (healthcheck, proxy
+        # со strip-prefix). Дальше Starlette сам снимает root_path при матчинге.
+        root_path = settings.root_path
+        if root_path:
+            scope = request.scope
+            scope["root_path"] = root_path
+            path = scope.get("path", "") or "/"
+            if path == root_path:
+                scope["path"] = root_path + "/"
+                scope["raw_path"] = (root_path + "/").encode("latin1")
+            elif not path.startswith(root_path + "/"):
+                scope["path"] = root_path + path
+                raw = scope.get("raw_path")
+                if isinstance(raw, (bytes, bytearray)):
+                    scope["raw_path"] = root_path.encode("latin1") + bytes(raw)
 
         raw_path = request.scope.get("raw_path", b"").decode("latin1")
         lowered = raw_path.lower()
@@ -516,8 +535,9 @@ def create_app(
     # ---- service routes -------------------------------------------------
 
     @app.get("/", include_in_schema=False)
-    def root() -> FileResponse:
-        return FileResponse(_STATIC_DIR / "index.html")
+    def root() -> HTMLResponse:
+        html = (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace("__FEA_ROOT__", settings.root_path))
 
     @app.get(
         "/api/v1/healthz",
@@ -626,7 +646,9 @@ def create_app(
     def auth_logout(
         response: Response, ctx: FEAUserContext = Depends(authenticate_control)
     ) -> dict[str, Any]:
-        response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        response.delete_cookie(
+            key=SESSION_COOKIE_NAME, path=settings.root_path or "/"
+        )
         return {"ok": True}
 
     @app.post(
@@ -1608,7 +1630,7 @@ def create_app(
             get_app_state(request), ctx, username, project_id, issue_index, payload
         )
 
-    _install_openapi(app)
+    _install_openapi(app, settings.root_path)
     return app
 
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from fea.app import create_app
-from fea.config import Settings
+from fea.config import Settings, normalize_root_path
 from fea.crypto import decrypt_json, generate_secret, hash_secret
 from fea.db import Database
 from fea.jwt_auth import issue_access_token
@@ -881,6 +881,73 @@ project.read: r
         )
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+
+
+class TestRootPath(unittest.TestCase):
+    def test_normalize_root_path(self):
+        self.assertEqual(normalize_root_path(""), "")
+        self.assertEqual(normalize_root_path("/"), "")
+        self.assertEqual(normalize_root_path("fea/"), "/fea")
+        self.assertEqual(normalize_root_path("/a/b/"), "/a/b")
+        for bad in ("/a b", "/a//b", "/a?x=1", "/a/../b", "/a|b", "/a#b"):
+            with self.assertRaises(ValueError, msg=bad):
+                normalize_root_path(bad)
+
+    def test_app_serves_under_root_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Settings(
+                db_path=str(Path(tmp) / "root.db"),
+                forgejo_base_url="http://127.0.0.1:1",
+                forgejo_token="test-pat",
+                encryption_key="ab" * 32,
+                request_timeout=3.0,
+                default_rate_limit=1000,
+                root_path="/fea",
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                app = create_app(settings)
+            client = TestClient(app)
+            try:
+                for path in ("/fea/", "/fea"):
+                    r = client.get(path)
+                    self.assertEqual(r.status_code, 200, path)
+                    self.assertIn("/fea/static/app.js", r.text)
+                    self.assertIn("/fea/static/app.css", r.text)
+                    self.assertIn('content="/fea"', r.text)
+                    self.assertNotIn("__FEA_ROOT__", r.text)
+
+                r = client.get("/fea/static/app.js")
+                self.assertEqual(r.status_code, 200)
+                self.assertIn("FEA_ROOT_PATH", r.text)
+
+                self.assertEqual(client.get("/fea/api/v1/healthz").status_code, 200)
+                # Без префикса тоже работает (например, healthcheck/прокси со strip).
+                self.assertEqual(client.get("/api/v1/healthz").status_code, 200)
+
+                docs = client.get("/fea/api/v1/docs")
+                self.assertEqual(docs.status_code, 200)
+                self.assertIn("/fea/api/v1/openapi.json", docs.text)
+
+                schema = client.get("/fea/api/v1/openapi.json")
+                self.assertEqual(schema.status_code, 200)
+                self.assertEqual(schema.json()["servers"][0]["url"], "/fea")
+
+                user = app.state.fea.db.create_fea_user(
+                    username="rootadmin",
+                    password_hash=hash_password("Password123!"),
+                    role="admin",
+                    must_change_password=False,
+                )
+                self.assertEqual(user["username"], "rootadmin")
+                login = client.post(
+                    "/fea/api/v1/auth/login",
+                    json={"username": "rootadmin", "password": "Password123!"},
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+                self.assertIn("Path=/fea", login.headers.get("set-cookie", ""))
+            finally:
+                client.close()
+                app.state.fea.api.close()
 
 
 class TestWebUIAndOpenAPI(ControlTestBase):

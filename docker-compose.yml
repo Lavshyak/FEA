@@ -10,6 +10,7 @@ services:
       - "${FEA_BIND_ADDR:-127.0.0.1}:${FEA_PORT:-8088}:8088"
     environment:
       FEA_LISTEN_ADDR: "0.0.0.0:8088"
+      FEA_ROOT_PATH: "${FEA_ROOT_PATH:-}"
       FEA_DB_PATH: "/data/fea.db"
       FEA_ENCRYPTION_KEY_FILE: "/data/cookie.key"
       # Если пусто — ключ будет сгенерирован один раз в volume /data.

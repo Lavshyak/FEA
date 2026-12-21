@@ -1,16 +1,38 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+_ROOT_PATH_RE = re.compile(r"^/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*$")
+
+
+def normalize_root_path(value: str | None) -> str:
+    """Normalize public URL prefix (root path), e.g. '' or '/fea'."""
+    raw = (value or "").strip()
+    if not raw or raw == "/":
+        return ""
+    if not raw.startswith("/"):
+        raw = "/" + raw
+    raw = raw.rstrip("/")
+    if not _ROOT_PATH_RE.match(raw):
+        raise ValueError(
+            "root_path must be a simple URL path like /fea "
+            "(letters, digits, '-', '_', '.', '~', segments separated by '/')"
+        )
+    if any(segment in {".", ".."} for segment in raw.split("/")):
+        raise ValueError("root_path must not contain '.' or '..' segments")
+    return raw
+
 
 @dataclass
 class Settings:
     listen_addr: str = "127.0.0.1:8088"
+    root_path: str = ""  # публичный URL-префикс, например /fea
     db_path: str = "./fea.db"
     forgejo_base_url: str = "http://127.0.0.1:3000"
     forgejo_token: str | None = None
@@ -78,6 +100,7 @@ class Settings:
 
 ENV_MAP: dict[str, tuple[str, type]] = {
     "FEA_LISTEN_ADDR": ("listen_addr", str),
+    "FEA_ROOT_PATH": ("root_path", str),
     "FEA_DB_PATH": ("db_path", str),
     "FEA_FORGEJO_BASE_URL": ("forgejo_base_url", str),
     "FEA_FORGEJO_TOKEN": ("forgejo_token", str),
@@ -151,4 +174,5 @@ def load_settings(config_file: str | None = None) -> Settings:
     settings.forgejo_base_url = base
     if settings.forgejo_mode not in {"api", "web", "hybrid"}:
         raise ValueError("forgejo_mode must be api, web or hybrid")
+    settings.root_path = normalize_root_path(settings.root_path)
     return settings

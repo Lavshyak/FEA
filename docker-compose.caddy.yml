@@ -14,6 +14,7 @@ services:
       - "8088"
     environment:
       FEA_LISTEN_ADDR: "0.0.0.0:8088"
+      FEA_ROOT_PATH: "${FEA_ROOT_PATH:-}"
       FEA_DB_PATH: "/data/fea.db"
       FEA_ENCRYPTION_KEY_FILE: "/data/cookie.key"
       FEA_ENCRYPTION_KEY: "${FEA_ENCRYPTION_KEY:-}"
@@ -47,6 +48,7 @@ services:
       - "443:443/udp"
     environment:
       FEA_DOMAIN: "${FEA_DOMAIN:-fea.example.com}"
+      FEA_ROOT_PATH: "${FEA_ROOT_PATH:-}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

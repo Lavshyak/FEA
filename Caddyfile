@@ -1,3 +1,6 @@
+# Корневой URL задаётся переменной FEA_ROOT_PATH (пусто — корень домена,
+# например /fea — сервис доступен только под https://домен/fea/).
+# То же значение должно быть передано в FEA (FEA_ROOT_PATH).
 {$FEA_DOMAIN:fea.example.com} {
 	encode zstd gzip
 
@@ -8,5 +11,8 @@
 		-Server
 	}
 
-	reverse_proxy fea:8088
+	@fea path_regexp fea_root ^{$FEA_ROOT_PATH:}(/.*)?$
+	handle @fea {
+		reverse_proxy fea:8088
+	}
 }

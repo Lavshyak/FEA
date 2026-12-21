@@ -51,6 +51,9 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
+const FEA_ROOT_PATH =
+  document.querySelector('meta[name="fea-root-path"]')?.content || "";
+
 function make(tag, options = {}, children = []) {
   const node = document.createElement(tag);
   if (options.className) node.className = options.className;
@@ -108,7 +111,7 @@ async function api(path, options = {}) {
   }
   let response;
   try {
-    response = await fetch(`/api/v1${path}`, init);
+    response = await fetch(`${FEA_ROOT_PATH}/api/v1${path}`, init);
   } catch (err) {
     throw new ApiError("Нет соединения с сервером FEA", 0, "NETWORK_ERROR");
   }
