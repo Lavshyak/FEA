@@ -109,6 +109,18 @@ docker compose logs -f fea   # временный пароль admin печат�
 - CLI-команды в контейнере: `docker compose exec fea fj-user list`,
   `docker compose exec fea token list` и т.д.
 
+Пример с Caddy (автоматический HTTPS, порты 80/443):
+
+```bash
+# в .env: FEA_DOMAIN=fea.example.com
+docker compose -f docker-compose.caddy.yml up -d --build
+```
+
+Caddy проксирует `https://$FEA_DOMAIN` на `fea:8088`, сертификаты хранятся в
+volume `caddy-data`; `FEA_COOKIE_SECURE` по умолчанию `true`. Для локальной
+проверки можно указать `FEA_DOMAIN=localhost` (Caddy выпустит внутренний
+сертификат).
+
 Управлять FEA можно через web-UI или control API: JWT FEA-пользователя,
 `Authorization: Bearer fea_ctl_...` (control token привязан к FEA-пользователю)
 или cookie-сессию с заголовком `X-FEA-CSRF`. Action-токен в control API не

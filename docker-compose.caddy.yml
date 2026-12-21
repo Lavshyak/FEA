@@ -1,0 +1,58 @@
+# Пример: FEA + Caddy (reverse proxy с автоматическим HTTPS).
+# Запуск: docker compose -f docker-compose.caddy.yml up -d --build
+# Домен задаётся в .env: FEA_DOMAIN=fea.example.com (для локального теста — localhost).
+
+services:
+  fea:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fea:0.2.0
+    container_name: fea
+    restart: unless-stopped
+    expose:
+      - "8088"
+    environment:
+      FEA_LISTEN_ADDR: "0.0.0.0:8088"
+      FEA_DB_PATH: "/data/fea.db"
+      FEA_ENCRYPTION_KEY_FILE: "/data/cookie.key"
+      FEA_ENCRYPTION_KEY: "${FEA_ENCRYPTION_KEY:-}"
+      FEA_FORGEJO_BASE_URL: "${FEA_FORGEJO_BASE_URL:-http://host.docker.internal:3000}"
+      FEA_FORGEJO_TOKEN: "${FEA_FORGEJO_TOKEN:-}"
+      FEA_FORGEJO_VERSION: "${FEA_FORGEJO_VERSION:-17.0.4}"
+      FEA_FORGEJO_MODE: "${FEA_FORGEJO_MODE:-hybrid}"
+      # За Caddy доступ идёт по HTTPS — cookie сессии должны быть Secure.
+      FEA_COOKIE_SECURE: "${FEA_COOKIE_SECURE:-true}"
+      FEA_JWT_SECRET: "${FEA_JWT_SECRET:-}"
+      FEA_DEFAULT_RATE_LIMIT: "${FEA_DEFAULT_RATE_LIMIT:-60}"
+      FEA_AUDIT_ENABLED: "${FEA_AUDIT_ENABLED:-true}"
+      FEA_PRIMARY_ADMIN_USERNAME: "${FEA_PRIMARY_ADMIN_USERNAME:-admin}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - fea-data:/data
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: fea-caddy
+    restart: unless-stopped
+    depends_on:
+      fea:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      FEA_DOMAIN: "${FEA_DOMAIN:-fea.example.com}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  fea-data:
+  caddy-data:
+  caddy-config:
