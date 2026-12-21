@@ -31,6 +31,7 @@
 | 403 | `PERMISSION_DENIED` | Права недостаточно |
 | 404 | `NOT_FOUND` | Объект не найден или скрыт политикой |
 | 409 | `CONFLICT` | Конфликт состояния |
+| 413 | `INVALID_REQUEST` | Тело запроса больше лимита |
 | 429 | `RATE_LIMITED` | Превышен лимит |
 | 502 | `UPSTREAM_ERROR` | Ошибка Forgejo |
 | 503 | `UPSTREAM_SESSION_EXPIRED` | Истекла сессия Forgejo |
@@ -81,23 +82,68 @@ DELETE /api/v1/tokens/{id}                # отзыв
 
 ### Ишуи
 
+Требуют action token (`fea_act_*`). Права проверяются по claims токена и
+опциональным ограничениям `repos`/`projects` из claims YAML.
+
 ```text
-GET  /api/v1/repos/{owner}/{repo}/issues
-GET  /api/v1/repos/{owner}/{repo}/issues/{index}
-POST /api/v1/repos/{owner}/{repo}/issues
+GET    /api/v1/repos/{owner}/{repo}/issues
+POST   /api/v1/repos/{owner}/{repo}/issues
+GET    /api/v1/repos/{owner}/{repo}/issues/{index}
+PATCH  /api/v1/repos/{owner}/{repo}/issues/{index}
+DELETE /api/v1/repos/{owner}/{repo}/issues/{index}
+
+GET    /api/v1/repos/{owner}/{repo}/issues/{index}/comments
+POST   /api/v1/repos/{owner}/{repo}/issues/{index}/comments
+PATCH  /api/v1/repos/{owner}/{repo}/issues/{index}/comments/{comment_id}
+DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/comments/{comment_id}
+
+GET    /api/v1/repos/{owner}/{repo}/labels
+PUT    /api/v1/repos/{owner}/{repo}/issues/{index}/labels
+POST   /api/v1/repos/{owner}/{repo}/issues/{index}/labels
+DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/labels/{label_id}
 ```
 
-Создание ишуя:
+Создание ишуя (`issue.create: w`):
 
 ```json
 {
   "title": "Заголовок",
-  "body": "Описание"
+  "body": "Описание",
+  "labels": [1],
+  "assignees": ["bot"],
+  "milestone": 2,
+  "due_date": "2027-01-01T00:00:00Z"
 }
 ```
 
-Дополнительные поля (`labels`, `assignees`, `milestone`) разрешаются отдельными
-правами или отдельным токеном.
+`GET .../issues` принимает `state=open|closed|all`, `page`, `limit` (1..100),
+`q`, `sort`, `labels`, `milestones`, `since`, `before`, `created_by`,
+`assigned_by`, `mentioned_by`, `type=issues|pulls`. Ответ:
+`{"items": [IssueDTO], "page": 1, "limit": 30}`.
+
+`PATCH .../issues/{index}` (`issue.update: rw`, а для поля `labels` —
+`issue.label.write` или `issue.update`) принимает `title`, `body`,
+`state=open|closed`, `assignees`, `labels`, `milestone`, `due_date`,
+`unset_due_date`. Закрытие/переоткрытие — через `state`.
+
+Ответы — собственные DTO (`index`, `title`, `body`, `state`, `author`,
+`assignees`, `labels`, `milestone`, `comments_count`, `is_locked`,
+`is_pull_request`, даты, относительный `url`), сырые поля Forgejo
+(`repository`, `original_author`, `assets` и т.п.) не отдаются.
+
+Доступные claims:
+
+```text
+issue.read, issue.create, issue.update, issue.delete,
+issue.comment.read, issue.comment.create, issue.comment.update,
+issue.comment.delete, issue.label.read, issue.label.write,
+project.read, project.issue.list, project.issue.add,
+project.issue.remove, project.issue.move
+```
+
+Необязательные ключи claims YAML: `repos: ["Owner/repo", "Other/*"]`,
+`projects: ["Owner/1", "Owner/ProjectName"]` (если ключ отсутствует —
+ограничения по ресурсу нет, действует ACL Forgejo-аккаунта).
 
 ### Проекты
 
@@ -106,9 +152,12 @@ POST /api/v1/repos/{owner}/{repo}/issues
 (см. [forgejo-browser-api.md](forgejo-browser-api.md), раздел 4).
 
 ```text
-GET  /api/v1/orgs/{org}/projects
-GET  /api/v1/orgs/{org}/projects/{project_id}/issues
-POST /api/v1/orgs/{org}/projects/{project_id}/issues
+GET    /api/v1/orgs/{org}/projects
+GET    /api/v1/orgs/{org}/projects/{project_id}
+GET    /api/v1/orgs/{org}/projects/{project_id}/issues
+POST   /api/v1/orgs/{org}/projects/{project_id}/issues
+DELETE /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}?repo={repo}
+POST   /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}/move
 ```
 
 Добавление ишуя в проект:
@@ -120,9 +169,42 @@ POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues
 ```json
 {
   "repo": "history-graph-frontend",
-  "issue_index": 4
+  "issue_index": 4,
+  "column_id": 2
 }
 ```
+
+`repo` — имя репозитория в той же организации (или `Owner/repo`);
+`column_id` необязателен — без него ишуй попадает в колонку проекта по
+умолчанию. FEA проверяет право `project.issue.add` для организации, проекта и
+репозитория, получает внутренний `id` ишуя через официальный API, выполняет
+операцию через web-адаптер (пока нет API) и возвращает нормализованный
+`ProjectIssue` DTO:
+
+```json
+{
+  "project_id": 1,
+  "column_id": 1,
+  "column_title": "Backlog",
+  "repo": "HistoryGraphOrganization/history-graph-frontend",
+  "issue_index": 4,
+  "title": "Заголовок",
+  "url": "/HistoryGraphOrganization/history-graph-frontend/issues/4"
+}
+```
+
+Удаление: `DELETE /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}?repo=...`
+(`project.issue.remove: w`), идемпотентно — ответ содержит `"removed": true|false`.
+Перемещение между колонками (`project.issue.move: w`):
+
+```json
+POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues/4/move
+{"repo": "history-graph-frontend", "column_id": 2, "sorting": 0}
+```
+
+Если ишуй уже в проекте, повторное добавление — no-op без лишнего web-запроса.
+Если указан `column_id`, после привязки выполняется перемещение карточки в
+указанную колонку.
 
 FEA проверяет право `project.issue.add` для организации, проекта, колонки и
 репозитория, выполняет операцию через web-адаптер (пока нет API) и возвращает

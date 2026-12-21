@@ -1,0 +1,28 @@
+# Дата окончания действия (ISO 8601 / .NET round-trip). Обязательна.
+expiresAt: 2027-03-01T00:00:00Z
+forgejoAPIVersion: "17.0.4"
+
+# Необязательные ограничения ресурсов.
+# Если не указаны — разрешены любые ресурсы, доступные бот-аккаунту Forgejo.
+repos:
+  - Acme/app
+# projects:
+#   - Acme/1
+#   - Acme/Board
+
+# Права: r — чтение, w — запись, rw — чтение+запись, x — запрет (опускается).
+issue.read: r
+issue.create: w
+issue.update: rw
+issue.delete: w
+issue.comment.read: r
+issue.comment.create: w
+issue.comment.update: w
+issue.comment.delete: w
+issue.label.read: r
+issue.label.write: w
+project.read: r
+project.issue.list: r
+project.issue.add: w
+project.issue.remove: w
+project.issue.move: w

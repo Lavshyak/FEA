@@ -1,10 +1,12 @@
 # AGENTS_MEMORY
 
-Обновлено: 2026-12-20  
-Статус: каталог браузерных маршрутов Forgejo 17.0.4 синхронизирован с
-генератором (§4.3/§4.6). Добавлено виденье продукта: web-UI, FEA-пользователи,
-два вида токенов, YAML-редактор claims. Открытым остаётся решение о коммите
-(git-репозитория в `/mnt/FEA` фактически нет).
+Обновлено: 2026-12-20 (вечер)  
+Статус: реализован сервис FEA v0.1 на Python/FastAPI (управление ишуями,
+комментариями, лейблами и привязка ишуев к проектам Forgejo). Каталог
+браузерных маршрутов Forgejo 17.0.4 синхронизирован с генератором
+(§4.3/§4.6). Добавлено виденье продукта: web-UI, FEA-пользователи,
+два вида токенов, YAML-редактор claims. Git-репозитория в `/mnt/FEA`
+фактически нет (`.git` пуст).
 
 ## Цель проекта
 
@@ -216,6 +218,57 @@ ID ишуя по `owner/repo#index` без парсинга HTML.
 Синхронизированы: `README.md` (ссылка), `docs/permissions.md` (виды токенов,
 claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007),
 `docs/roadmap.md` (UI/JWT/YAML во v0.2, обновлены открытые вопросы).
+
+## Реализация v0.1 (2026-12-20)
+
+Код в `/mnt/FEA`:
+
+- `fea/app.py` — FastAPI-приложение, `/api/v1`, middleware (лимит тела,
+  нормализация пути, запрет method override/Upgrade), аудит, единый формат
+  ошибок, OpenAPI `/api/v1/openapi.json`.
+- `fea/auth.py`, `fea/authz.py`, `fea/claims.py`, `fea/crypto.py` — action
+  tokens `fea_act_<id>_<secret>` (SHA-256, constant-time), YAML claims
+  (`r/w/rw/x`, `.NET`-даты, `x` нормализуется в отсутствие, запрет
+  неизвестных ключей/дубликатов/якорей/алиасов), опциональные ограничения
+  `repos`/`projects`, rate limit.
+- `fea/forgejo/client.py` — официальный REST API: ишуи CRUD, комментарии,
+  лейблы; таймауты/ретраи только для GET, лимит ответа.
+- `fea/forgejo/web.py`, `fea/forgejo/parse.py` — web-адаптер: cookie
+  шифруется AES-GCM, `Sec-Fetch-Site: same-origin` + `Origin`, Cookie Jar,
+  `302` на логин/401/403 → сессия `expired` и `503 UPSTREAM_SESSION_EXPIRED`;
+  парсинг HTML списка проектов и доски (колонки/карточки).
+- `fea/services/issues.py` — ишуи, комментарии, лейблы; DTO allowlist в
+  `fea/dto.py`.
+- `fea/services/projects.py` — список проектов/доска/ишуи проекта,
+  добавление/удаление/перемещение ишуя; перед web-вызовом внутренний ID
+  ишуя берётся из REST API; после `POST .../issues/projects` результат
+  проверяется чтением доски (Forgejo глотает ошибки и отдаёт
+  `200 {"ok":true}`); идемпотентность добавления/удаления; `column_id`
+  реализован через move.
+- `fea/db.py` — SQLite WAL: `forgejo_users`, `tokens`, `audit_log`.
+- `fea/cli.py` — `keygen`, `serve`, `fj-user add/list/check`,
+  `token create/list/revoke/reissue`, `audit list`.
+- `tests/` — 31 тест (`python3 -m unittest discover -s tests -v`):
+  mock Forgejo 17.0.4 (API + web), CRUD ишуев/комментариев/лейблов,
+  привязка к проекту, колонки, swallowed 200, истёкшая сессия, права/
+  scopes, claims YAML, rate limit, лимит тела, path/override, аудит,
+  CLI-цикл create→reissue→revoke.
+- Документация: `README.md` (quick start), `docs/api.md` (эндпоинты/DTO),
+  `docs/decisions.md` (ADR-012: Python/FastAPI вместо Go в v0.1).
+
+Документация API (2026-12-21): OpenAPI `/api/v1/openapi.json` дополнен
+описанием сервиса, тегами (`health`, `auth`, `issues`, `comments`, `labels`,
+`projects`), summary/description и описаниями параметров для всех ручек,
+Pydantic-схемами ответов (`fea/schemas.py`: `IssueOut`, `CommentOut`,
+`LabelOut`, `ProjectCardOut`, `BoardOut`, `ErrorEnvelope` и др.) и
+Bearer-схемой `ActionToken`; Swagger UI `/api/v1/docs`, `/` редиректит на неё.
+Чек-лист реализованного/запланированного — `docs/status.md` (ссылки из
+README и roadmap).
+
+Известные ограничения v0.1: проекты только уровня организации
+(`/{org}/-/projects`), web-UI/control API/FEA-пользователи не реализованы,
+rate limit только по токену (не по IP), лимит тела проверяется по
+`Content-Length`.
 
 ## Что осталось (опционально)
 

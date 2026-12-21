@@ -1,0 +1,303 @@
+from __future__ import annotations
+
+import fnmatch
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import yaml
+
+from .errors import FEAError, invalid_request
+
+MAX_CLAIMS_BYTES = 64 * 1024
+
+KNOWN_ACTIONS: tuple[str, ...] = (
+    "issue.read",
+    "issue.create",
+    "issue.update",
+    "issue.delete",
+    "issue.comment.read",
+    "issue.comment.create",
+    "issue.comment.update",
+    "issue.comment.delete",
+    "issue.label.read",
+    "issue.label.write",
+    "project.read",
+    "project.issue.list",
+    "project.issue.add",
+    "project.issue.remove",
+    "project.issue.move",
+)
+
+_ACTION_SET = set(KNOWN_ACTIONS)
+_RIGHT_VALUES = {"r", "w", "rw", "x"}
+_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
+_ISO_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$"
+)
+
+
+class ClaimsValidationError(FEAError):
+    def __init__(self, message: str):
+        super().__init__(400, "INVALID_REQUEST", message)
+
+
+class _StrictLoader(yaml.SafeLoader):
+    """Safe YAML loader: no anchors/aliases, no duplicate keys."""
+
+    def compose_node(self, parent, index):  # type: ignore[override]
+        if self.check_event(yaml.AliasEvent):
+            event = self.peek_event()
+            raise yaml.composer.ComposerError(
+                None, None, "YAML aliases are not allowed", event.start_mark
+            )
+        node = super().compose_node(parent, index)
+        if isinstance(node, yaml.Node) and getattr(node, "anchor", None):
+            raise yaml.composer.ComposerError(
+                None, None, "YAML anchors are not allowed", node.start_mark
+            )
+        return node
+
+    def construct_mapping(self, node, deep=False):  # type: ignore[override]
+        if not isinstance(node, yaml.MappingNode):
+            raise yaml.constructor.ConstructorError(
+                None, None, "expected a mapping node", node.start_mark
+            )
+        mapping: dict[str, Any] = {}
+        for key_node, value_node in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if not isinstance(key, str):
+                raise yaml.constructor.ConstructorError(
+                    "while constructing a mapping",
+                    node.start_mark,
+                    "mapping keys must be strings",
+                    key_node.start_mark,
+                )
+            if key in mapping:
+                raise yaml.constructor.ConstructorError(
+                    "while constructing a mapping",
+                    node.start_mark,
+                    f"duplicate key: {key}",
+                    key_node.start_mark,
+                )
+            mapping[key] = self.construct_object(value_node, deep=deep)
+        return mapping
+
+
+def parse_datetime(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            raise ClaimsValidationError(
+                "expiresAt must include a timezone (Z or offset)"
+            )
+        return value.astimezone(timezone.utc)
+    if not isinstance(value, str):
+        raise ClaimsValidationError("expiresAt must be an ISO 8601 string")
+    text = value.strip()
+    m = _ISO_RE.match(text)
+    if not m:
+        raise ClaimsValidationError(
+            "expiresAt must be an ISO 8601 / .NET round-trip datetime (UTC or with offset)"
+        )
+    date_part, time_part, frac, tz_part = m.groups()
+    if frac:
+        frac = (frac + "000000")[:6]
+        time_part = f"{time_part}.{frac}"
+    tz = "+00:00" if tz_part == "Z" else tz_part
+    try:
+        dt = datetime.fromisoformat(f"{date_part}T{time_part}{tz}")
+    except ValueError as exc:
+        raise ClaimsValidationError(f"Invalid expiresAt: {exc}") from exc
+    if dt.tzinfo is None:
+        raise ClaimsValidationError("expiresAt must include a timezone (Z or offset)")
+    return dt.astimezone(timezone.utc)
+
+
+def format_datetime(dt: datetime) -> str:
+    dt = dt.astimezone(timezone.utc)
+    if dt.microsecond:
+        return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass
+class Claims:
+    expires_at: datetime
+    forgejo_api_version: str
+    rights: dict[str, str] = field(default_factory=dict)
+    repos: list[str] = field(default_factory=list)
+    projects: list[str] = field(default_factory=list)
+    raw_yaml: str = ""
+
+    def has(self, action: str, mode: str) -> bool:
+        value = self.rights.get(action)
+        if not value:
+            return False
+        if mode == "read":
+            return value in {"r", "rw"}
+        if mode == "write":
+            return value in {"w", "rw"}
+        raise ValueError(f"unknown mode: {mode}")
+
+    def has_any(self, actions: tuple[str, ...] | list[str], mode: str) -> bool:
+        return any(self.has(a, mode) for a in actions)
+
+    def allows_repo(self, owner: str, repo: str) -> bool:
+        if not self.repos:
+            return True
+        full = f"{owner}/{repo}".lower()
+        for pattern in self.repos:
+            p = pattern.lower()
+            if fnmatch.fnmatchcase(full, p):
+                return True
+            if "/" not in p and fnmatch.fnmatchcase(repo.lower(), p):
+                return True
+        return False
+
+    def allows_project(
+        self,
+        owner: str,
+        project_id: int | str,
+        title: str | None = None,
+    ) -> bool:
+        if not self.projects:
+            return True
+        candidates = {
+            f"{owner}/{project_id}".lower(),
+            str(project_id).lower(),
+        }
+        if title:
+            candidates.add(f"{owner}/{title}".lower())
+            candidates.add(title.lower())
+        for pattern in self.projects:
+            p = pattern.lower()
+            for cand in candidates:
+                if fnmatch.fnmatchcase(cand, p):
+                    return True
+        return False
+
+    def canonical_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "expiresAt": format_datetime(self.expires_at),
+            "forgejoAPIVersion": self.forgejo_api_version,
+        }
+        if self.repos:
+            out["repos"] = list(self.repos)
+        if self.projects:
+            out["projects"] = list(self.projects)
+        for action in KNOWN_ACTIONS:
+            if action in self.rights:
+                out[action] = self.rights[action]
+        return out
+
+    def canonical_yaml(self) -> str:
+        return yaml.safe_dump(
+            self.canonical_dict(),
+            sort_keys=False,
+            allow_unicode=True,
+            default_flow_style=False,
+            width=10**9,
+        )
+
+
+def _validate_resource_list(value: Any, name: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        raise ClaimsValidationError(f"{name} must be a list of non-empty strings")
+    if len(value) > 1000:
+        raise ClaimsValidationError(f"{name} has too many entries")
+    return [v.strip() for v in value]
+
+
+def parse_claims(
+    yaml_text: str | bytes,
+    *,
+    default_forgejo_version: str = "17.0.4",
+    now: datetime | None = None,
+    require_future: bool = True,
+) -> Claims:
+    if isinstance(yaml_text, bytes):
+        if len(yaml_text) > MAX_CLAIMS_BYTES:
+            raise ClaimsValidationError("Claims YAML is too large")
+        try:
+            yaml_text = yaml_text.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ClaimsValidationError("Claims YAML must be UTF-8") from exc
+    if len(yaml_text.encode("utf-8")) > MAX_CLAIMS_BYTES:
+        raise ClaimsValidationError("Claims YAML is too large")
+    if not yaml_text.strip():
+        raise ClaimsValidationError("Claims YAML is empty")
+
+    try:
+        data = yaml.load(yaml_text, Loader=_StrictLoader)  # noqa: S506 - SafeLoader subclass
+    except yaml.YAMLError as exc:
+        raise ClaimsValidationError(f"Invalid claims YAML: {_yaml_error_message(exc)}") from exc
+    if not isinstance(data, dict):
+        raise ClaimsValidationError("Claims YAML must be a mapping")
+
+    allowed_top = {"expiresAt", "forgejoAPIVersion", "repos", "projects", *_ACTION_SET}
+    unknown = sorted(set(data.keys()) - allowed_top)
+    if unknown:
+        raise ClaimsValidationError(f"Unknown claims: {', '.join(unknown)}")
+
+    if "expiresAt" not in data:
+        raise ClaimsValidationError("expiresAt is required")
+    expires_at = parse_datetime(data["expiresAt"])
+
+    current = now or datetime.now(timezone.utc)
+    if require_future and expires_at <= current:
+        raise ClaimsValidationError("expiresAt must be in the future")
+
+    if "forgejoAPIVersion" in data:
+        version = data["forgejoAPIVersion"]
+        if not isinstance(version, str) or not _SEMVER_RE.match(version.strip()):
+            raise ClaimsValidationError(
+                "forgejoAPIVersion must be a semantic version string, e.g. \"17.0.4\""
+            )
+        version = version.strip()
+    else:
+        version = default_forgejo_version
+
+    repos = _validate_resource_list(data["repos"], "repos") if "repos" in data else []
+    projects = (
+        _validate_resource_list(data["projects"], "projects") if "projects" in data else []
+    )
+
+    rights: dict[str, str] = {}
+    for key, value in data.items():
+        if key in {"expiresAt", "forgejoAPIVersion", "repos", "projects"}:
+            continue
+        if not isinstance(value, str) or value not in _RIGHT_VALUES:
+            raise ClaimsValidationError(
+                f"Claim '{key}' must be one of: r, w, rw, x"
+            )
+        if value != "x":
+            rights[key] = value
+
+    claims = Claims(
+        expires_at=expires_at,
+        forgejo_api_version=version,
+        rights=rights,
+        repos=repos,
+        projects=projects,
+    )
+    claims.raw_yaml = claims.canonical_yaml()
+    return claims
+
+
+def _yaml_error_message(exc: yaml.YAMLError) -> str:
+    mark = getattr(exc, "problem_mark", None)
+    problem = getattr(exc, "problem", None) or str(exc)
+    if mark is not None:
+        return f"{problem} (line {mark.line + 1}, column {mark.column + 1})"
+    return str(problem)
+
+
+def canonicalize_claims_yaml(yaml_text: str, default_forgejo_version: str = "17.0.4") -> str:
+    return parse_claims(
+        yaml_text, default_forgejo_version=default_forgejo_version
+    ).canonical_yaml()
+
+
+def expiry_from_now(days: int) -> str:
+    return format_datetime(datetime.now(timezone.utc) + timedelta(days=days))
