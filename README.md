@@ -187,6 +187,7 @@ Web-UI не создаёт отдельного серверного проце�
 ## Документация
 
 - [docs/vision.md](docs/vision.md) — виденье продукта: нейминг, web-UI, YAML прав, доступ в FEA.
+- [docs/screenshots/](docs/screenshots/) — скриншоты web-UI FEA.
 - [docs/architecture.md](docs/architecture.md) — архитектура, компоненты, поток запроса, деплой.
 - [docs/permissions.md](docs/permissions.md) — FEA-токены, права, бот-аккаунт, жизненный цикл.
 - [docs/status.md](docs/status.md) — что реализовано в v0.2, ограничения и план (v0.3).
