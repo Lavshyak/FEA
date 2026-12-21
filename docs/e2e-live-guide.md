@@ -4,6 +4,7 @@
 Forgejo 17.0.4 и FEA. Состояние фикстур зафиксировано на 2026-12-21;
 стенд локальный, одноразовый, без HTTPS/Docker.
 
+- Автотесты и план покрытия — [`tests/test_e2e_live.py`](../tests/test_e2e_live.py), [`tasks/e2e-live-tests.md`](tasks/e2e-live-tests.md)
 - Что и как проверялось вручную — [`verification-live-2026-12-21.md`](verification-live-2026-12-21.md)
 - Найденные баги и их влияние — [`findings.md`](findings.md) (№1–9)
 - Требования и контракты — [`api.md`](api.md), [`permissions.md`](permissions.md), [`security.md`](security.md)
@@ -600,7 +601,23 @@ httpx.patch(f"{FEA}/api/v1/fea-users/{uid}", headers=headers,
   `404`, а не `403`; FEA намеренно скрывает существование чужого токена.
 - **`%2f` в пути**: Starlette декодирует `%2f` в `/`; `/api/v1/repos/Acme%2fapp/issues`
   может дойти до обработчика. Для path traversal используйте сырые пути с
-  `--path-as-is`/`httpx` и ожидайте `400`.
+  `--path-as-is`/`httpx` и ожидайте `400`. `%5c` в имени репозитория
+  отклоняется валидацией имени (`400 INVALID_REQUEST`).
+- **Некорректный `Content-Length`**: `Content-Length: abc` uvicorn отклоняет
+  сам, до ASGI: `400 text/plain` (`Invalid HTTP request received.`), без
+  JSON-конверта FEA.
+- **Сырой HTTP через socket**: не делайте `shutdown(SHUT_WR)` сразу после
+  отправки запроса — на части путей (например с `%5c`) uvicorn закрывает
+  соединение без ответа. Отправляйте `Connection: close` и читайте до EOF.
+- **Пользовательские проекты**: `GET /api/v1/users/{username}/projects/{id}`
+  ищет проект пользователя; org-проект (`Acme/1`) по этому пути даёт `404`.
+  В `POST .../users/feabot/projects/3/issues` поле `repo` без owner означает
+  `feabot/<repo>`: репозиторий вне allowlist → `403`, явный чужой owner
+  (`Acme/...`) → `400`.
+- **Лимит логина на основном стенде**: `10`/мин на IP+username и `30`/мин
+  на IP. Полный live-прогон `test_e2e_live` делает около `8` попыток логина;
+  при слишком частых перезапусках подождите минуту (или используйте
+  изолированный экземпляр).
 - **Двойной заголовок `Cookie`/несколько клиентов**: для cookie-тестов
   берите отдельный `httpx.Client` с собственным cookie-jar; не смешивайте
   `Authorization` и cookie в одном запросе.

@@ -489,3 +489,26 @@ PY
   Acme/app и Acme/1. Добавлены проверки `403` при пустых `repos`/`projects`
   (ишью, проектные операции, юнит-тесты `allows_*`). После правок описаний
   OpenAPI перегенерирован `docs/openapi.json`.
+
+## E2E live-тесты
+
+- Набор `tests/test_e2e_live.py` (unittest + httpx) запускается против
+  стенда через `FEA_E2E_ENV_FILE=/tmp/opencode/fea-live/e2e.env` или
+  экспортированные переменные; без `FEA_BASE_URL` все live-классы
+  пропускаются, поэтому `python3 -m unittest discover -s tests` остаётся
+  зелёным без стенда. План/чек-лист — `docs/tasks/e2e-live-tests.md`.
+- Изолированные тесты rate limit и `forgejo_mode` по умолчанию включены при
+  наличии `FEA_CONFIG`/`FEA_TOKENS_FILE`: копируют SQLite через backup API
+  во временный каталог, поднимают `python3 -m fea ... serve` на свободном
+  порту и не трогают лимиты/БД основного стенда (`FEA_E2E_ISOLATED=0`
+  отключает их).
+- Особенности стенда, важные для тестов: `Content-Length: abc` отклоняет
+  uvicorn plain-text `400` до ASGI; `GET /users/feabot/projects/1` — `404`
+  (это org-проект); в пользовательском проекте `repo` без owner означает
+  `feabot/<repo>` (`403` при вне allowlist), чужой owner — `400`; сырой
+  socket-запрос нельзя полузакрывать `shutdown(SHUT_WR)` до чтения ответа.
+  Логин на основном стенде ограничен `30`/мин на IP: один полный live-прогон
+  делает ~`8` попыток, при частых перезапусках возможен `429`.
+- Секреты/JWT/cookie/PAT не хардкодятся и не печатаются; очистка ишуев идёт
+  через `fjadmin`, временные токены отзываются в `addCleanup`, временные
+  FEA-пользователи отключаются.
