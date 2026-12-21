@@ -43,6 +43,8 @@ class Settings:
     max_body_bytes: int = 1048576
     max_response_bytes: int = 2097152
     default_rate_limit: int = 60  # requests per minute per token
+    login_rate_limit: int = 10  # login attempts per minute per IP+username
+    login_ip_rate_limit: int = 30  # login attempts per minute per IP
     request_timeout: float = 10.0
     audit_enabled: bool = True
     jwt_ttl_seconds: int = 900
@@ -111,6 +113,8 @@ ENV_MAP: dict[str, tuple[str, type]] = {
     "FEA_MAX_BODY_BYTES": ("max_body_bytes", int),
     "FEA_MAX_RESPONSE_BYTES": ("max_response_bytes", int),
     "FEA_DEFAULT_RATE_LIMIT": ("default_rate_limit", int),
+    "FEA_LOGIN_RATE_LIMIT": ("login_rate_limit", int),
+    "FEA_LOGIN_IP_RATE_LIMIT": ("login_ip_rate_limit", int),
     "FEA_REQUEST_TIMEOUT": ("request_timeout", float),
     "FEA_AUDIT_ENABLED": ("audit_enabled", bool),
     "FEA_JWT_TTL_SECONDS": ("jwt_ttl_seconds", int),

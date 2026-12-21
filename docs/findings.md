@@ -7,8 +7,14 @@
 
 ## 1. FEA не может проверить/добавить Forgejo-пользователя по cookie на реальном Forgejo 17.0.4
 
-**Статус:** найдено 2026-12-21, не исправлено.
+**Статус:** найдено 2026-12-21, **исправлено 2026-12-21**.
 **Где:** `fea/forgejo/web.py` → `verify_cookie()` → `GET /api/v1/user` с cookie-сессией.
+
+**Исправление:** `verify_cookie` проверяет веб-маршрут `GET /user/settings`,
+парсит `input name="name"` (`value`/`data-name`) и отличает редирект на
+`/user/login`; mock Forgejo приведён к поведению 17.0.4 (`/api/v1/user` не
+принимает cookie, `/user/settings` отдаёт HTML/редирект). Регрессионный тест:
+`test_verify_cookie_uses_web_settings_not_api`.
 
 ### Симптом
 
@@ -107,8 +113,12 @@ session-auth в `/api/v1`. Перед фиксом — тест на реаль�
 
 ## 2. Парсер списка проектов берёт заголовок из ссылки «Edit» → обход фильтра projects
 
-**Статус:** найдено 2026-12-21, не исправлено.
+**Статус:** найдено 2026-12-21, **исправлено 2026-12-21**.
 **Где:** `fea/forgejo/parse.py` → `_ProjectsListParser` / `parse_projects_list`
+
+**Исправление:** парсер сохраняет первую непустую ссылку на проект и
+игнорирует ссылку `Edit`; mock-список проектов содержит `Edit` для регрессии.
+Тест: `test_projects_list_ignores_edit_link_and_enforces_title_allowlist`.
 (строки 15–70); используется в `fea/services/projects.py` → `list_projects`.
 
 ### Симптом
@@ -167,8 +177,14 @@ HTML Forgejo со ссылкой Edit.
 
 ## 3. Лимит размера тела (`max_body_bytes`) обходится chunked-запросом без Content-Length
 
-**Статус:** найдено 2026-12-21, не исправлено.
+**Статус:** найдено 2026-12-21, **исправлено 2026-12-21**.
 **Где:** `fea/app.py` → middleware `guard_and_audit` (строки ~490–498):
+
+**Исправление:** middleware читает тело через `request.stream()` с накоплением
+до `max_body_bytes`, при превышении сразу возвращает `413` (не читая тело
+целиком) и кэширует принятое тело в `request._body`; некорректный/отрицательный
+`Content-Length` даёт `400`, завышенный — `413`. Работает и для chunked-запросов
+без `Content-Length`. Тест: `TestBodyLimit.test_chunked_body_limit_and_invalid_content_length`.
 проверяется только заголовок `Content-Length`:
 
 ```python
@@ -226,8 +242,16 @@ POST /api/v1/tokens/validate, chunked ~2 МиБ
 
 ## 4. Голые имена в `repos`/`projects` матчатся у любого владельца (шире, чем задокументировано)
 
-**Статус:** найдено 2026-12-21; нужно решение — это баг или намеренная
-возможность (в коде fallback есть явно, в доках не описан).
+**Статус:** найдено 2026-12-21; **исправлено 2026-12-21** (решение пользователя:
+запретить при валидации — требовать явный `owner/name` и `owner/id`, шаблоны
+без `/` отклонять с `400`).
+
+**Исправление:** `_validate_resource_list` требует `/` и непустые owner/name;
+`allows_repo`/`allows_project` матчат только `owner/name` / `owner/id` /
+`owner/title` и больше не матчат голые имена/ID. Тесты: `test_claims.py`
+(`test_bare_resource_patterns_are_rejected`,
+`test_manually_constructed_bare_patterns_do_not_match`) и
+`test_control.py` (`test_bare_resource_claims_are_rejected`).
 **Где:** `fea/claims.py`:
 - `Claims.allows_repo` (строки ~176–187): если в шаблоне нет `/`, то
   `fnmatch(full, pattern)` не сработает, но затем проверяется
@@ -276,8 +300,17 @@ Forgejo-аккаунта). Это расширение области досту
 
 ## 5. Нет rate limit на `POST /api/v1/auth/login` (и перебора пароля)
 
-**Статус:** найдено 2026-12-21, не исправлено.
+**Статус:** найдено 2026-12-21, **исправлено 2026-12-21**.
 **Где:** `fea/app.py` → `auth_login` / `fea/services/control.py` → `login`;
+
+**Исправление:** добавлены rate limit'ы: `POST /api/v1/auth/login` — по
+IP+normalized username (`login_rate_limit`, env `FEA_LOGIN_RATE_LIMIT`) и общий
+по IP (`login_ip_rate_limit`, env `FEA_LOGIN_IP_RATE_LIMIT`); control API
+(JWT/cookie) — по IP и FEA-пользователю; control/action-токены — по токену и
+IP. При превышении — `429 RATE_LIMITED` с `Retry-After`. `X-Forwarded-For` не
+доверяется (используется `request.client.host`). Попытки входа (включая `429`)
+пишутся в аудит с `actor_id=fea_login:<username>` без пароля. Тесты:
+`TestLoginRateLimit`, `TestControlApiRateLimit`.
 `RateLimiter` вызывается только в `authenticate_action` (`fea/auth.py:126`)
 и `_control_token_context` (`fea/auth.py:229`), но не в `login`,
 `authenticate_control` (JWT/cookie) и не по IP.
@@ -336,8 +369,15 @@ Forgejo-аккаунта). Это расширение области досту
 
 ## 6. Logout / refresh / смена пароля не отзывают старые JWT и cookie-сессии
 
-**Статус:** найдено 2026-12-21, не исправлено.
+**Статус:** найдено 2026-12-21, **исправлено 2026-12-21**.
 **Где:** `fea/app.py` → `auth_logout`, `auth_refresh`, `auth_change_password`;
+
+**Исправление:** таблица `fea_sessions` хранит `jti`, пользователя, срок и
+`revoked_at`; `authenticate_control`/cookie проверяют активность сессии. При
+`refresh` выпускается новая сессия и отзывается старая; `logout` отзывает
+текущую; смена/сброс пароля, смена роли и `disabled` отзывают все сессии
+пользователя. JWT/cookie без записи в `fea_sessions` (выданные до обновления)
+отклоняются. Тесты: `TestSessionRevocation`.
 `fea/jwt_auth.py` → `issue_access_token`/`decode_access_token`;
 `fea/auth.py` → `_from_session_cookie`, `authenticate_control`.
 JWT stateless и нигде не хранится список отозванных `jti`/сессий; cookie
@@ -387,7 +427,13 @@ JWT stateless и нигде не хранится список отозванн�
 
 ## 7. Доска/ишуи проекта раскрывают карточки ишуев из репозиториев вне allowlist `repos`
 
-**Статус:** найдено 2026-12-21, не исправлено.
+**Статус:** найдено 2026-12-21; **исправлено 2026-12-21** (решение пользователя:
+фильтровать карточки по allowlist `repos`).
+
+**Исправление:** `get_project` и `list_project_issues` фильтруют карточки
+через `claims.allows_repo(repo_owner, repo)`; `?repo=` по-прежнему проверяет
+allowlist и даёт `403` для неразрешённого репозитория. Тест:
+`test_project_cards_filtered_by_repo_allowlist`.
 **Где:** `fea/services/projects.py` → `get_project` (`board_dto`),
 `list_project_issues` (строки ~100–145); проверяется только
 `project.read`/`project.issue.list` и `require_project` по `projects`, но не
@@ -448,8 +494,13 @@ project.issue.list: r
 
 ## 8. Гонка при изменении ролей/статусов FEA-пользователей оставляет FEA без активного администратора
 
-**Статус:** найдено 2026-12-21, не исправлено.
+**Статус:** найдено 2026-12-21, **исправлено 2026-12-21**.
 **Где:** `fea/services/control.py` → `update_fea_user` (строки ~175–200):
+
+**Исправление:** проверка последнего активного администратора и обновление
+выполняются атомарно в `db.update_fea_user_protecting_admins` под
+`BEGIN IMMEDIATE`; при нарушении инварианта — `409 CONFLICT`. Тесты:
+`TestConcurrentAdminUpdates` (два потока/два HTTP-запроса).
 
 ```python
 if removing_active_admin and state.db.count_active_admins() <= 1:
@@ -504,7 +555,17 @@ updated = state.db.update_fea_user(user_id, role=..., status=...)
 
 ## 9. Настройка `forgejo_mode` (`api` / `web` / `hybrid`) нигде не используется
 
-**Статус:** найдено 2026-12-21, не исправлено.
+**Статус:** найдено 2026-12-21; **исправлено 2026-12-21** (решение пользователя:
+реализовать режимы: `hybrid` — API + web; `api` — web-адаптер и
+cookie-операции отключены; `web` — только web-адаптер, REST-эндпоинты
+ишуев/комментариев/лейблов отключены).
+
+**Исправление:** `create_app` не создаёт `WebSessionManager` в `api` и удаляет
+проектные маршруты и cookie-мутации `/forgejo-users`; в `web` удаляются
+`/api/v1/repos/...`, проектные операции идут через web-адаптер, внутренний ID
+ишуя берётся из web `/{owner}/{repo}/issues/{index}/info`. Сервисы и CLI
+дополнительно запрещают cookie-операции в `api`. Тесты: `tests/test_modes.py`,
+`test_cli.py::test_cookie_operations_disabled_in_api_mode`.
 **Где:** `fea/config.py` (строки 40, 108, 175–176) — значение читается и
 валидируется, но больше нигде в коде не применяется. `WebSessionManager` и
 web-адаптер проектов подключаются в `create_app` всегда.

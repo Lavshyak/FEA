@@ -44,8 +44,11 @@ class _ProjectsListParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "a" and self._current_id is not None:
             title = " ".join("".join(self._current_parts).split())
-            if title:
-                self.projects[self._current_id]["title"] = title
+            project = self.projects[self._current_id]
+            # Forgejo renders a second link to the same project with the text
+            # "Edit" (button with icon). Keep the first real title.
+            if title and not project["title"] and title.lower() != "edit":
+                project["title"] = title
             self._current_id = None
             self._current_parts = []
 

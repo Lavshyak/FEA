@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+import httpx
 from fastapi.testclient import TestClient
 
 from fea.app import create_app
@@ -11,7 +13,8 @@ from fea.claims import parse_claims
 from fea.config import Settings
 from fea.crypto import build_token, encrypt_json, generate_secret, hash_secret
 from fea.db import Database, iso
-from fea.forgejo.web import verify_cookie
+from fea.forgejo.web import CookieValidationError, verify_cookie
+from fea.passwords import hash_password
 from tests.mock_forgejo import MockForgejo, start_mock_forgejo
 
 DEFAULT_CLAIMS = """
@@ -41,7 +44,10 @@ class FEATestBase(unittest.TestCase):
     claims_yaml = DEFAULT_CLAIMS
     extra_claims: list[str] = []
     rate_limit = 1000
+    login_rate_limit = 10
+    login_ip_rate_limit = 30
     max_body_bytes = 1048576
+    forgejo_mode = "hybrid"
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -56,8 +62,11 @@ class FEATestBase(unittest.TestCase):
             db_path=str(Path(self.tmp.name) / "fea.db"),
             forgejo_base_url=f"http://127.0.0.1:{port}",
             forgejo_token="test-pat",
+            forgejo_mode=self.forgejo_mode,
             encryption_key="ab" * 32,
             default_rate_limit=self.rate_limit,
+            login_rate_limit=self.login_rate_limit,
+            login_ip_rate_limit=self.login_ip_rate_limit,
             request_timeout=3.0,
             max_body_bytes=self.max_body_bytes,
         )
@@ -161,6 +170,29 @@ class TestAuthAndService(FEATestBase):
         )
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+
+    def test_verify_cookie_uses_web_settings_not_api(self):
+        # Forgejo 17.0.4 does not accept a session cookie on /api/v1/user.
+        r = httpx.get(
+            f"{self.settings.forgejo_base_url}/api/v1/user",
+            cookies={"session": "valid-session"},
+            timeout=3.0,
+        )
+        self.assertEqual(r.status_code, 401)
+
+        login, updated = verify_cookie(
+            self.settings.forgejo_base_url,
+            {"session": "valid-session"},
+            timeout=3.0,
+        )
+        self.assertEqual(login, "bot")
+        self.assertEqual(updated.get("session"), "valid-session")
+        with self.assertRaises(CookieValidationError):
+            verify_cookie(
+                self.settings.forgejo_base_url,
+                {"session": "wrong"},
+                timeout=3.0,
+            )
 
     def test_revoked_and_expired_tokens(self):
         self.assertTrue(self.db.revoke_token(int(self.token_row["id"])))
@@ -550,6 +582,125 @@ class TestProjects(FEATestBase):
         self.assertFalse(r.json()["removed"])
         self.assertIsNone(self.mock.last_bind_form)
 
+    def test_projects_list_ignores_edit_link_and_enforces_title_allowlist(self):
+        self.mock.add_project("Acme", 2, "SecretBoard", [(1, "Todo")])
+        r = self.client.get("/api/v1/orgs/Acme/projects", headers=self.auth)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            [item["title"] for item in r.json()["items"]], ["Board"]
+        )
+
+        edit_token, _ = self.create_token(
+            """
+expiresAt: 2099-01-01T00:00:00Z
+projects: ["Acme/Edit"]
+project.read: r
+""",
+            name="edit-title-bypass",
+        )
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects",
+            headers={"Authorization": f"Bearer {edit_token}"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["items"], [])
+
+        board_token, _ = self.create_token(
+            """
+expiresAt: 2099-01-01T00:00:00Z
+projects: ["Acme/Board"]
+project.read: r
+""",
+            name="board-title",
+        )
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects",
+            headers={"Authorization": f"Bearer {board_token}"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            [item["title"] for item in r.json()["items"]], ["Board"]
+        )
+
+    def test_project_cards_filtered_by_repo_allowlist(self):
+        self.mock.add_repo("Acme", "secret")
+        app_issue = self.mock.add_issue("Acme", "app", "App issue")
+        secret_issue = self.mock.add_issue("Acme", "secret", "Secret issue")
+        self.mock.bind_issue("Acme", "app", 1, [app_issue["id"]])
+        self.mock.bind_issue("Acme", "secret", 1, [secret_issue["id"]])
+
+        # Default token allows Acme/app but not Acme/secret.
+        r = self.client.get("/api/v1/orgs/Acme/projects/1", headers=self.auth)
+        self.assertEqual(r.status_code, 200, r.text)
+        cards = r.json()["columns"][0]["issues"]
+        self.assertEqual([c["repo"] for c in cards], ["Acme/app"])
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects/1/issues", headers=self.auth
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            [c["repo"] for c in r.json()["items"]], ["Acme/app"]
+        )
+
+        # Project permission without repos must not reveal any cards.
+        no_repos, _ = self.create_token(
+            """
+expiresAt: 2099-01-01T00:00:00Z
+projects: ["Acme/Board"]
+project.read: r
+project.issue.list: r
+""",
+            name="project-no-repos",
+        )
+        no_repos_headers = {"Authorization": f"Bearer {no_repos}"}
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects/1", headers=no_repos_headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["columns"][0]["issues"], [])
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects/1/issues", headers=no_repos_headers
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["items"], [])
+
+        # A token allowing only Acme/secret sees only that card; asking for
+        # ?repo=app is still denied by the repo allowlist.
+        secret_only, _ = self.create_token(
+            """
+expiresAt: 2099-01-01T00:00:00Z
+repos: ["Acme/secret"]
+projects: ["Acme/Board"]
+project.read: r
+project.issue.list: r
+""",
+            name="project-secret-only",
+        )
+        secret_headers = {"Authorization": f"Bearer {secret_only}"}
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects/1", headers=secret_headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            [c["repo"] for c in r.json()["columns"][0]["issues"]],
+            ["Acme/secret"],
+        )
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects/1/issues",
+            headers=secret_headers,
+            params={"repo": "secret"},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(
+            [c["repo"] for c in r.json()["items"]], ["Acme/secret"]
+        )
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects/1/issues",
+            headers=secret_headers,
+            params={"repo": "app"},
+        )
+        self.assertEqual(r.status_code, 403)
+
     def test_add_with_column_id_moves_card(self):
         self._create_issue()
         r = self.client.post(
@@ -773,6 +924,189 @@ class TestLimitsAndAudit(FEATestBase):
         self.assertTrue(any(row["path"] == "/api/v1/me" for row in rows))
         dump = repr(rows)
         self.assertNotIn(self.token, dump)
+
+
+class TestBodyLimit(FEATestBase):
+    max_body_bytes = 1024
+
+    def test_chunked_body_limit_and_invalid_content_length(self):
+        headers = {**self.auth, "Content-Type": "application/json"}
+
+        def big_chunks():
+            yield b'{"title":"'
+            yield b"x" * 2000
+            yield b'"}'
+
+        r = self.client.post(
+            "/api/v1/repos/Acme/app/issues",
+            headers=headers,
+            content=big_chunks(),
+        )
+        self.assertEqual(r.status_code, 413)
+        self.assertEqual(r.json()["error"]["code"], "INVALID_REQUEST")
+
+        def small_chunks():
+            yield b'{"title":"chunked ok"}'
+
+        r = self.client.post(
+            "/api/v1/repos/Acme/app/issues",
+            headers=headers,
+            content=small_chunks(),
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json()["title"], "chunked ok")
+
+        for value, expected in (
+            ("abc", 400),
+            ("-1", 400),
+            (str(self.max_body_bytes + 1), 413),
+        ):
+            r = self.client.post(
+                "/api/v1/repos/Acme/app/issues",
+                headers={**headers, "Content-Length": value},
+                content=b"{}",
+            )
+            self.assertEqual(r.status_code, expected, (value, r.text))
+
+
+class TestLoginRateLimit(FEATestBase):
+    login_rate_limit = 2
+    login_ip_rate_limit = 100
+
+    def test_login_rate_limit_per_user_ignores_xff_and_audits(self):
+        self.db.create_fea_user(
+            username="ada",
+            password_hash=hash_password("Password123!"),
+            role="admin",
+            must_change_password=False,
+        )
+        for _ in range(2):
+            r = self.client.post(
+                "/api/v1/auth/login",
+                json={"username": "ada", "password": "wrong"},
+            )
+            self.assertEqual(r.status_code, 401)
+
+        r = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "ada", "password": "wrong"},
+        )
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(r.json()["error"]["code"], "RATE_LIMITED")
+        self.assertGreaterEqual(int(r.headers["retry-after"]), 1)
+
+        # Case-insensitive username and X-Forwarded-For do not bypass the limit.
+        r = self.client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "203.0.113.9"},
+            json={"username": "ADA", "password": "wrong"},
+        )
+        self.assertEqual(r.status_code, 429)
+
+        # A different username has its own bucket.
+        r = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "bob", "password": "wrong"},
+        )
+        self.assertEqual(r.status_code, 401)
+
+        carol = self.db.create_fea_user(
+            username="carol",
+            password_hash=hash_password("Password123!"),
+            role="user",
+            must_change_password=False,
+        )
+        r = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "carol", "password": "Password123!"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+
+        rows = self.db.list_audit(limit=50)
+        login_rows = [
+            row for row in rows if row["path"] == "/api/v1/auth/login"
+        ]
+        self.assertTrue(
+            any(
+                row["actor_id"] == "fea_login:ada" and row["status"] == 401
+                for row in login_rows
+            )
+        )
+        self.assertTrue(
+            any(
+                row["actor_id"] == "fea_login:ada" and row["status"] == 429
+                for row in login_rows
+            )
+        )
+        self.assertTrue(
+            any(
+                row["actor_id"] == f"fea_user:{carol['id']}"
+                and row["status"] == 200
+                for row in login_rows
+            )
+        )
+        dump = json.dumps(rows, ensure_ascii=False)
+        self.assertNotIn("wrong", dump)
+        self.assertNotIn("Password123!", dump)
+
+    def test_login_ip_rate_limit_across_usernames(self):
+        self.app.state.fea.settings.login_rate_limit = 100
+        self.app.state.fea.settings.login_ip_rate_limit = 2
+        self.app.state.fea.limiter.reset()
+        for username in ("u1", "u2"):
+            r = self.client.post(
+                "/api/v1/auth/login",
+                json={"username": username, "password": "wrong"},
+            )
+            self.assertEqual(r.status_code, 401)
+        r = self.client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "198.51.100.7"},
+            json={"username": "u3", "password": "wrong"},
+        )
+        self.assertEqual(r.status_code, 429)
+        self.assertIn("retry-after", r.headers)
+
+
+class TestControlApiRateLimit(FEATestBase):
+    rate_limit = 2
+
+    def test_control_api_jwt_and_cookie_rate_limit(self):
+        self.db.create_fea_user(
+            username="ada",
+            password_hash=hash_password("Password123!"),
+            role="admin",
+            must_change_password=False,
+        )
+        client = TestClient(self.app)
+        try:
+            r = client.post(
+                "/api/v1/auth/login",
+                json={"username": "ada", "password": "Password123!"},
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            jwt = r.json()["access_token"]
+            jwt_headers = {"Authorization": f"Bearer {jwt}"}
+            for _ in range(2):
+                self.assertEqual(
+                    client.get("/api/v1/tokens", headers=jwt_headers).status_code,
+                    200,
+                )
+            r = client.get("/api/v1/tokens", headers=jwt_headers)
+            self.assertEqual(r.status_code, 429)
+            self.assertGreaterEqual(int(r.headers["retry-after"]), 1)
+
+            # Cookie session shares the same per-user bucket.
+            self.app.state.fea.limiter.reset()
+            for _ in range(2):
+                self.assertEqual(
+                    client.get("/api/v1/tokens").status_code, 200
+                )
+            r = client.get("/api/v1/tokens")
+            self.assertEqual(r.status_code, 429)
+            self.assertEqual(r.json()["error"]["code"], "RATE_LIMITED")
+        finally:
+            client.close()
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@ db_path: /tmp/opencode/fea-live/fea.db
 forgejo_base_url: http://127.0.0.1:3002
 forgejo_token: "<PAT feabot>"
 forgejo_version: "17.0.4"
-forgejo_mode: hybrid          # на поведение сейчас не влияет, см. findings №9
+forgejo_mode: hybrid          # api | web | hybrid; см. docs/api.md
 encryption_key_file: /tmp/opencode/fea-live/cookie.key
 max_body_bytes: 1048576
 max_response_bytes: 2097152
@@ -73,9 +73,14 @@ primary_admin_username: admin
 
 Полезные особенности:
 
-- `default_rate_limit` действует только на **action- и control-токены**
-  (in-memory, сбрасывается рестартом FEA). JWT/cookie control API не
-  лимитируется, `/api/v1/auth/login` — тоже (findings №5).
+- Rate limit хранится в памяти процесса (сбрасывается рестартом FEA):
+  `default_rate_limit` действует на action/control-токены, control API по
+  JWT/cookie (по IP и FEA-пользователю), а также как общий лимит; отдельно
+  работают `login_rate_limit` (по умолчанию 10/мин на IP+username) и
+  `login_ip_rate_limit` (30/мин на IP). В стенде они не переопределены —
+  при массовых e2e-логинах учитывайте `429`/`Retry-After` или поднимайте
+  отдельный экземпляр с большими значениями. `X-Forwarded-For` не
+  учитывается.
 - `jwt_ttl_seconds` по умолчанию `900` с; старый `admin.jwt` быстро истекает,
   логиньтесь заново в каждом прогоне.
 - `cookie_secure: false`, поэтому cookie-сессия работает по HTTP; в
@@ -163,10 +168,11 @@ FEA-пользователи:
 |---|---|---|---|
 | 1 | `feabot` | `http://127.0.0.1:3002` | `active` |
 
-Запись `forgejo_users` создана в обход `fj-user add`/`POST /forgejo-users`,
-потому что `verify_cookie` на реальном Forgejo 17.0.4 возвращает
-`401 token is required` (findings №1). Cookie при этом валидна для
-браузерных/HTML-маршрутов Forgejo, которые и использует web-адаптер FEA.
+Запись `forgejo_users` была создана до исправления findings №1; теперь
+`fj-user add`/`POST /api/v1/forgejo-users` штатно проверяют cookie через
+веб-маршрут Forgejo `GET /user/settings` (разбор `input name="name"`), а не
+через `/api/v1/user`. Cookie валидна для браузерных/HTML-маршрутов Forgejo,
+которые и использует web-адаптер FEA.
 
 Стандартные action/control-токены стенда лежат в
 `/tmp/opencode/fea-live/tokens.json` (там же полные секреты; **не печатать**):
@@ -222,10 +228,12 @@ FEA-пользователи:
 `X-FEA-CSRF: <csrf_token>`; без него или с неверным — `403 PERMISSION_DENIED`.
 Для `GET/HEAD/OPTIONS` CSRF не нужен.
 
-JWT проверяется не только по подписи/сроку, но и по текущим `role`/`username`
-пользователя: после смены роли/отключения старый JWT может стать
-`401 FEA access token is stale` (а после повторного включения — снова
-работать; см. findings №6).
+JWT проверяется не только по подписи/сроку, но и по записи в серверном
+реестре сессий `fea_sessions`, а также по текущим `role`/`username`
+пользователя. `refresh` ротирует сессию (старый JWT/cookie сразу `401`),
+`logout` отзывает текущую, смена/сброс пароля, смена роли и `disabled`
+отзывают все сессии пользователя. JWT/cookie, выданные до обновления FEA
+(без записи в `fea_sessions`), отклоняются — нужен повторный вход.
 
 ### 3.2. Разделение плоскостей
 
@@ -382,8 +390,10 @@ httpx.post(
   `project.issue.add/remove/move`) `rw` → `w`, `r` отбрасывается.
 - Пустой или отсутствующий `repos` запрещает все репозитории; так же
   `projects` — все проекты.
-- `repos: [Acme/app]` и `projects: [Acme/1]` — надёжная форма. Голые имена
-  (`app`, `Board`, `1`) сейчас матчатся у любого владельца (findings №4).
+- `repos: [Acme/app]` и `projects: [Acme/1]` — обязательная форма. Шаблоны
+  без `/` (голые имена/ID `app`, `Board`, `1`) отклоняются с
+  `400 INVALID_REQUEST` при создании/изменении/валидации claims; матчинг
+  только по `owner/name` / `owner/id` / `owner/title`.
 
 ### Как выпустить токены, если стандартных не хватает
 
@@ -471,14 +481,13 @@ httpx.patch(f"{FEA}/api/v1/fea-users/{uid}", headers=headers,
   no-op/подтверждённая карточка.
 - Web-адаптер после мутации перечитывает доску и при несоответствии отдаёт
   `502 UPSTREAM_ERROR`.
-- Для `/api/v1/orgs/Acme/projects/{id}/issues?repo=...` фильтр `repo`
-  проверяется по allowlist `repos` (`403`, если репозиторий не разрешён), но
-  без `?repo` карточки всех репозиториев доски сейчас не фильтруются
-  (findings №7).
-- Список проектов `GET /orgs/{org}/projects` сейчас отдаёт `title: "Edit"`
-  вместо реального названия доски (findings №2); `GET .../projects/{id}`
-  отдаёт корректный `title: "Board"`. Не используйте имя проекта в
-  `projects` для позитивных проверок без оглядки на этот баг.
+- Карточки доски `GET .../projects/{id}` и списка `GET .../projects/{id}/issues`
+  фильтруются по allowlist `repos` (включая `?repo=`); карточки чужих
+  репозиториев не отдаются, явный `?repo=` для неразрешённого репозитория
+  даёт `403`.
+- Список проектов `GET /orgs/{org}/projects` отдаёт корректный `title`
+  (`Board`, `SecretBoard`), ссылка `Edit` в HTML игнорируется; allowlist
+  `projects` работает и по `id`, и по названию.
 
 ### Control API (JWT, cookie+CSRF или control-токен)
 
@@ -486,15 +495,16 @@ httpx.patch(f"{FEA}/api/v1/fea-users/{uid}", headers=headers,
 |---|---|---|
 | `POST /api/v1/auth/login` | без auth | JWT + CSRF + cookie |
 | `GET /api/v1/auth/session` | любой control | кто я, CSRF, `via` (`jwt`/`cookie`) |
-| `POST /api/v1/auth/refresh` | JWT/cookie | новый JWT/CSRF/cookie |
-| `POST /api/v1/auth/logout` | JWT/cookie | `200 {"ok":true}`, удаляет cookie у клиента |
-| `POST /api/v1/auth/password` | JWT/cookie | смена пароля, body `{"current_password","new_password"}` |
+| `POST /api/v1/auth/refresh` | JWT/cookie | новый JWT/CSRF/cookie; старая сессия отзывается |
+| `POST /api/v1/auth/logout` | JWT/cookie | `200 {"ok":true}`, отзывает сессию и удаляет cookie |
+| `POST /api/v1/auth/password` | JWT/cookie | смена пароля, body `{"current_password","new_password"}`; отзывает все сессии |
 | `GET/POST /api/v1/fea-users` | admin | список/создание (POST → `201` + `temporary_password`) |
-| `PATCH /api/v1/fea-users/{id}` | admin | `role`/`status`; попытка оставить 0 админов → `409` (одиночный запрос) |
+| `PATCH /api/v1/fea-users/{id}` | admin | `role`/`status`; попытка оставить 0 админов → `409` (проверка и обновление атомарны, конкурентно тоже) |
 | `POST /api/v1/fea-users/{id}/reset-password` | admin | новый temp-пароль, `must_change_password=true` |
 | `GET /api/v1/forgejo-users` | admin | список без cookie/шифртекста |
-| `POST /api/v1/forgejo-users` | admin | добавить по cookie — **не работает на реальном Forgejo 17.0.4**, см. findings №1 |
-| `POST /api/v1/forgejo-users/{id}/check` | admin | проверить cookie — тоже упирается в findings №1 |
+| `POST /api/v1/forgejo-users` | admin | добавить по cookie (проверка через web `GET /user/settings`; недоступно в `forgejo_mode=api`) |
+| `POST /api/v1/forgejo-users/{id}/cookie` | admin | обновить cookie (то же) |
+| `POST /api/v1/forgejo-users/{id}/check` | admin | проверить cookie (то же) |
 | `GET /api/v1/tokens` | admin — все, `user` — свои | фильтры `kind`, `forgejo_user_id` |
 | `POST /api/v1/tokens` | admin | выпуск action/control токена; секрет один раз в ответе |
 | `GET/PATCH /api/v1/tokens/{id}` | admin — любой, `user` — свой | у `user` чужой токен → `404`; менять claims/привязку может только admin |
@@ -522,16 +532,20 @@ httpx.patch(f"{FEA}/api/v1/fea-users/{uid}", headers=headers,
    удаление карточки, `repo` traversal/чужой owner, идемпотентность,
    второй контур ACL (удаление бота из `writers2` → `404`, возврат → `200`).
 6. **Защитные проверки**: path traversal (`..`, `%2e%2e`, `//`, `;`,
-   `%5c`), `X-HTTP-Method-Override`, `Upgrade`, CSRF, chunked body
-   (сейчас обходится — findings №3), лимит тела с `Content-Length` → `413`.
-7. **Rate limit**: на action/control токены (проверять на отдельном
-   экземпляре с `default_rate_limit: 5`); login/JWT — сейчас без лимита.
+   `%5c`), `X-HTTP-Method-Override`, `Upgrade`, CSRF, chunked body больше
+   `max_body_bytes` → `413` (как и с `Content-Length`), некорректный
+   `Content-Length` → `400`.
+7. **Rate limit**: login — по IP+username и по IP (`429` + `Retry-After`,
+   `X-Forwarded-For` не помогает), action/control API — по токену/пользователю
+   и IP; для разрушительных проверок — отдельный экземпляр с малыми
+   лимитами (`default_rate_limit`, `login_rate_limit`, `login_ip_rate_limit`).
 8. **Аудит и утечки**: есть записи для успешных/неуспешных запросов;
    в аудите/ответах/логах нет cookie/PAT/секретов токенов/паролей; DTO не
    содержат сырых полей Forgejo.
 9. **FEA-пользователи и гонки**: создание/сброс/дизейбл, запрет понизить
-   последнего администратора (одиночный запрос `409`), конкурентный тест
-   (сейчас воспроизводит findings №8 — помечать xfail и восстанавливать БД).
+   последнего администратора (`409`), конкурентный тест (оба запроса
+   одновременно: один `200`, второй `401`/`409`, активный админ остаётся;
+   всё равно выполняйте на копии и восстанавливайте фикстуры).
 10. **Web-UI** (если браузерные e2e): вход, принудительная смена пароля,
     вкладки токенов/пользователей/аудита, редактор claims, показ секрета
     один раз.
@@ -540,17 +554,20 @@ httpx.patch(f"{FEA}/api/v1/fea-users/{uid}", headers=headers,
 
 ## 7. Известные особенности и обходы для e2e
 
-| № | Проблема | Как это влияет на тесты |
-|---|---|---|
-| 1 | `verify_cookie` → `/api/v1/user` с cookie даёт `401 token is required` на Forgejo 17.0.4 | Не пишите позитивный тест на `POST /forgejo-users`/`check` без xfail. Для стенда `forgejo_users` уже засеян; для нового стенда создавайте запись напрямую в SQLite (см. ниже). |
-| 2 | `GET /orgs/{org}/projects` отдаёт `title: "Edit"` | Проверяйте проект по `id`/доске `GET .../projects/{id}`, а не по названию из списка. Токен с `projects: ["Acme/Edit"]` сейчас проходит фильтр (баг). |
-| 3 | `max_body_bytes` не ограничивает chunked-тело без `Content-Length` | Позитивный тест `413` делайте с `Content-Length`; chunked-кейс — xfail. |
-| 4 | Голые имена в `repos`/`projects` матчатся у любого владельца | В фикстурах используйте `Owner/name`, `Owner/id`. Голые имена — отдельные тесты на баг. |
-| 5 | Нет rate limit на `/auth/login` и JWT/cookie control API | Не ждите `429` на логине. Для проверки лимита action/control-токенов поднимайте копию с малым `default_rate_limit`. |
-| 6 | Logout/refresh/смена пароля/disable→enable не отзывают старые JWT/cookie | Не полагайтесь на отзыв для изоляции тестов; для «чистого» клиента логиньтесь заново. Старый JWT после refresh/logout остаётся валидным (xfail). |
-| 7 | Доска/ишуи проекта показывают карточки репозиториев вне `repos` | Проверки «чужих» карточек проектов ожидаемо падают; `?repo=` при этом проверяет allowlist и даёт `403`. |
-| 8 | Гонка `PATCH /fea-users` может оставить 0 активных админов | Конкурентный тест — только на копии/с восстановлением через SQLite, иначе стенд станет неуправляемым. |
-| 9 | `forgejo_mode` не влияет ни на что | Не используйте смену `forgejo_mode` для изоляции web-адаптера; тест на это — xfail. |
+Находки №1–9 исправлены (см. `docs/findings.md`); в e2e учитывайте
+актуальные особенности:
+
+| Тема | Актуальное поведение |
+|---|---|
+| Cookie | `POST /api/v1/forgejo-users`/`check`/`cookie` и `fj-user add/check` проверяют cookie через web `GET /user/settings`; в `forgejo_mode=api` отключены. |
+| Список проектов | `GET /orgs/{org}/projects` отдаёт корректный `title`; `Edit` игнорируется; allowlist `projects` работает по `id`/`title`. |
+| Лимит тела | `max_body_bytes` применяется к фактически прочитанным байтам, включая chunked; некорректный `Content-Length` → `400`. |
+| Allowlist | Шаблоны `repos`/`projects` без `/` отклоняются с `400`; используйте `Owner/name`, `Owner/id`. |
+| Rate limit | Login — IP+username и IP; control API — IP и пользователь/токен; `429` + `Retry-After`; `X-Forwarded-For` игнорируется; счётчики in-memory. |
+| Сессии | Refresh/logout/смена пароля/роль/disable отзывают JWT/cookie; JWT без записи в `fea_sessions` (до обновления) отклоняется. |
+| Карточки проектов | Доска и список ишуев проекта фильтруются по `repos`; `?repo=` для чужого репозитория → `403`. |
+| Администраторы | Проверка последнего активного админа атомарна (`BEGIN IMMEDIATE`), конкурентный `PATCH` → один `200`, второй `401`/`409`. |
+| `forgejo_mode` | `api`: web/проекты/cookie отключены; `web`: `/api/v1/repos/...` отключён, проекты через web `/issues/{index}/info`; `hybrid`: оба пути. |
 
 Дополнительные нюансы:
 
@@ -592,11 +609,11 @@ httpx.patch(f"{FEA}/api/v1/fea-users/{uid}", headers=headers,
   сменить через `/auth/password` до доступа к control API. Для нового
   экземпляра перехватывайте stdout или читайте его из `server.log`.
 
-### Сидирование `forgejo_users` в обход findings №1
+### Сидирование `forgejo_users` напрямую (если нужно)
 
-Если поднимаете новый экземпляр FEA и не можете использовать
-`POST /api/v1/forgejo-users`, создайте запись в БД (сервер можно не
-останавливать, но лучше до старта или с последующим рестартом):
+Штатный путь — `POST /api/v1/forgejo-users` или `fj-user add`; прямая запись
+в БД остаётся запасным вариантом (сервер можно не останавливать, но лучше до
+старта или с последующим рестартом):
 
 ```python
 import re
@@ -666,14 +683,15 @@ db.create_forgejo_user(
   | список/создание FEA-пользователей | `#add-fea-user-btn`, `#fea-user-form`, `#fea-user-username`, `#fea-user-role`, `#fea-user-save` |
   | редактор токена | `#token-form`, `#token-name`, `#token-kind`, `#token-forgejo-user`, `#claim-toggles`, `#token-yaml`, `#token-save` |
   | модалка секрета | `#secret-modal`, `#secret-value`, `#secret-copy` |
-  | модалка Forgejo cookie | `#forgejo-form`, `#forgejo-cookie`, `#forgejo-save` (сейчас позитивный сценарий сломан findings №1) |
+  | модалка Forgejo cookie | `#forgejo-form`, `#forgejo-cookie`, `#forgejo-save` |
   | аудит | `#audit-body`, `#refresh-audit-btn` |
 
 - Тексты/ошибки в UI на русском; для проверок удобнее ориентироваться на
   HTTP-статусы/JSON, а в UI — на видимые заголовки/`textContent`.
 - При первом входе UI сам переключится на форму смены пароля; после смены
-  пароля `app.js` обновляет `state.user`, вызывает `loadData()` и остаётся в
-  приложении — повторный вход не требуется.
+  пароля сервер отзывает все сессии пользователя, а `app.js` вызывает
+  `loseSession()` и возвращает форму входа — нужен повторный вход с новым
+  паролем.
 - Для отладки запросов удобно смотреть `page.on("response")` и
   `page.on("console")`: FEA возвращает предсказуемый JSON ошибок.
 

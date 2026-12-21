@@ -19,9 +19,11 @@ from .auth import (
     FEAUserContext,
     RateLimiter,
     TokenContext,
+    _consume_or_429 as consume_or_429,
     authenticate_action,
     authenticate_control,
     authenticate_control_ready,
+    client_ip,
     get_app_state,
 )
 from .claims import ACTION_KINDS
@@ -128,7 +130,29 @@ control API. Токены хранятся в БД только как SHA-256-�
 - обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;
 - явные allowlist'ы ресурсов `repos: ["Owner/repo", "Owner/*"]` и
   `projects: ["Owner/1", "Owner/ProjectName"]`: пустой или отсутствующий
-  список не разрешает ни один репозиторий/проект соответственно.
+  список не разрешает ни один репозиторий/проект соответственно; шаблоны без
+  `/` (голые имена/ID) отклоняются при валидации claims;
+- карточки на доске и в списке ишуев проекта дополнительно фильтруются по
+  allowlist `repos`; право на проект не раскрывает карточки репозиториев вне
+  `repos`.
+
+## Режимы Forgejo (`forgejo_mode`)
+
+- `hybrid` — REST API и web-адаптер (проекты) доступны;
+- `api` — web-адаптер и cookie-операции отключены, проектные эндпоинты
+  недоступны;
+- `web` — только web-адаптер: проектные операции работают, REST-эндпоинты
+  ишуев/комментариев/лейблов отключены.
+
+## Rate limit и лимит тела
+
+- `POST /api/v1/auth/login` ограничивается по IP+username и отдельно по IP;
+  control API (JWT/cookie/control token) — по IP и пользователю/токену;
+  action API — по токену и IP. При превышении возвращается `429 RATE_LIMITED`
+  с заголовком `Retry-After`. `X-Forwarded-For` не учитывается.
+- Лимит `max_body_bytes` применяется к фактически прочитанным байтам тела,
+  включая `Transfer-Encoding: chunked`; некорректный `Content-Length` даёт
+  `400`.
 
 ## Роли FEA-пользователей
 
@@ -220,7 +244,7 @@ COMMON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     404: {"model": ErrorEnvelope, "description": "Ресурс не найден."},
     409: {"model": ErrorEnvelope, "description": "Конфликт состояния."},
     413: {"model": ErrorEnvelope, "description": "Тело запроса больше лимита."},
-    429: {"model": ErrorEnvelope, "description": "Превышен rate limit токена."},
+    429: {"model": ErrorEnvelope, "description": "Превышен rate limit (см. заголовок `Retry-After`)."},
     500: {"model": ErrorEnvelope, "description": "Внутренняя ошибка FEA."},
     502: {"model": ErrorEnvelope, "description": "Ошибка Forgejo или результат не подтверждён."},
     503: {
@@ -392,8 +416,10 @@ def create_app(
         },
     )
 
-    if web_manager is None:
+    if web_manager is None and settings.forgejo_mode != "api":
         web_manager = WebSessionManager(settings, db)
+    if settings.forgejo_mode == "api":
+        web_manager = None
     app.state.fea = AppState(
         settings=settings,
         db=db,
@@ -444,6 +470,20 @@ def create_app(
         request.state.error_code = "INTERNAL_ERROR"
         return _error_response(500, "INTERNAL_ERROR", "Internal server error")
 
+    _BODY_TOO_LARGE = object()
+
+    async def _read_limited_body(request: Request) -> bytes | object:
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in request.stream():
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > settings.max_body_bytes:
+                return _BODY_TOO_LARGE
+            chunks.append(chunk)
+        return b"".join(chunks)
+
     @app.middleware("http")
     async def guard_and_audit(request: Request, call_next):
         started = time.perf_counter()
@@ -467,7 +507,7 @@ def create_app(
                 raw = scope.get("raw_path")
                 if isinstance(raw, (bytes, bytearray)):
                     scope["raw_path"] = root_path.encode("latin1") + bytes(raw)
-
+    
         raw_path = request.scope.get("raw_path", b"").decode("latin1")
         lowered = raw_path.lower()
         if (
@@ -487,22 +527,37 @@ def create_app(
             early_request_state_error = "INVALID_REQUEST"
         else:
             early_request_state_error = None
-            try:
-                content_length = int(request.headers.get("content-length", "0") or "0")
-            except ValueError:
-                content_length = 0
-            if content_length > settings.max_body_bytes:
-                early = _error_response(
-                    413, "INVALID_REQUEST", "Request body is too large"
-                )
-                early_request_state_error = "INVALID_REQUEST"
-
+            raw_content_length = request.headers.get("content-length")
+            if raw_content_length is not None:
+                value = raw_content_length.strip()
+                if not value.isdigit():
+                    early = _error_response(
+                        400, "INVALID_REQUEST", "Invalid Content-Length header"
+                    )
+                    early_request_state_error = "INVALID_REQUEST"
+                elif int(value) > settings.max_body_bytes:
+                    early = _error_response(
+                        413, "INVALID_REQUEST", "Request body is too large"
+                    )
+                    early_request_state_error = "INVALID_REQUEST"
+            if early is None:
+                body = await _read_limited_body(request)
+                if body is _BODY_TOO_LARGE:
+                    early = _error_response(
+                        413, "INVALID_REQUEST", "Request body is too large"
+                    )
+                    early_request_state_error = "INVALID_REQUEST"
+                else:
+                    # Cache the validated body so downstream receives it (also
+                    # for chunked requests without Content-Length).
+                    request._body = body  # type: ignore[attr-defined]
+    
         if early is not None:
             request.state.error_code = early_request_state_error
             response = early
         else:
             response = await call_next(request)
-
+    
         latency_ms = int((time.perf_counter() - started) * 1000)
         if settings.audit_enabled:
             status_code = response.status_code
@@ -595,7 +650,8 @@ def create_app(
             "Проверяет логин и пароль, возвращает короткоживущий JWT и CSRF-токен "
             "и устанавливает HttpOnly cookie `fea_session`. При первом входе "
             "`fea_user.must_change_password=true` — до смены пароля control API "
-            "отвечает `403 PASSWORD_CHANGE_REQUIRED`."
+            "отвечает `403 PASSWORD_CHANGE_REQUIRED`. Попытки ограничены rate "
+            "limit'ом по IP+username и по IP (`429` с `Retry-After`)."
         ),
         response_model=LoginOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -603,7 +659,22 @@ def create_app(
     def auth_login(
         request: Request, response: Response, payload: LoginRequest
     ) -> dict[str, Any]:
-        result = control_service.login(get_app_state(request), payload)
+        state = get_app_state(request)
+        username = payload.username.strip().lower()
+        ip = client_ip(request)
+        request.state.actor_id = f"fea_login:{username}"
+        consume_or_429(
+            state,
+            [
+                (
+                    f"login-user:{ip}:{username}",
+                    state.settings.login_rate_limit,
+                ),
+                (f"login-ip:{ip}", state.settings.login_ip_rate_limit),
+            ],
+        )
+        result = control_service.login(state, payload)
+        request.state.actor_id = f"fea_user:{result['fea_user']['id']}"
         _set_session_cookie(response, result["access_token"])
         return result
 
@@ -628,8 +699,9 @@ def create_app(
         tags=["fea-auth"],
         summary="Обновить JWT и cookie сессии",
         description=(
-            "Выпускает новый JWT и переустанавливает cookie. Доступно по cookie "
-            "или Bearer JWT; для cookie требуется `X-FEA-CSRF`."
+            "Выпускает новый JWT, ротирует сессию и переустанавливает cookie; "
+            "предыдущая сессия отзывается. Доступно по cookie или Bearer JWT; "
+            "для cookie требуется `X-FEA-CSRF`."
         ),
         response_model=LoginOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -648,28 +720,31 @@ def create_app(
         tags=["fea-auth"],
         summary="Выход из web-UI",
         description=(
-            "Очищает cookie сессии. Для cookie-аутентификации требуется "
-            "`X-FEA-CSRF`."
+            "Отзывает текущую сессию на сервере и очищает cookie. Для "
+            "cookie-аутентификации требуется `X-FEA-CSRF`."
         ),
         response_model=LogoutOut,
         responses=COMMON_ERROR_RESPONSES,
     )
     def auth_logout(
-        response: Response, ctx: FEAUserContext = Depends(authenticate_control)
+        request: Request,
+        response: Response,
+        ctx: FEAUserContext = Depends(authenticate_control),
     ) -> dict[str, Any]:
+        result = control_service.logout_session(get_app_state(request), ctx)
         response.delete_cookie(
             key=SESSION_COOKIE_NAME, path=settings.root_path or "/"
         )
-        return {"ok": True}
+        return result
 
     @app.post(
         "/api/v1/auth/password",
         tags=["fea-auth"],
         summary="Сменить пароль FEA-пользователя",
         description=(
-            "Меняет пароль текущего FEA-пользователя и снимает флаг "
-            "`must_change_password`. Для cookie-аутентификации требуется "
-            "`X-FEA-CSRF`."
+            "Меняет пароль текущего FEA-пользователя, снимает флаг "
+            "`must_change_password` и отзывает все его сессии. Для "
+            "cookie-аутентификации требуется `X-FEA-CSRF`."
         ),
         response_model=PasswordChangedOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -774,9 +849,10 @@ def create_app(
         tags=["control"],
         summary="Добавить пользователя Forgejo по cookie",
         description=(
-            "Проверяет cookie запросом к Forgejo, сохраняет её только в "
-            "зашифрованном виде и возвращает логин и статус сессии. Cookie в "
-            "ответ и аудит не попадает."
+            "Проверяет cookie веб-маршрутом Forgejo `GET /user/settings`, "
+            "сохраняет её только в зашифрованном виде и возвращает логин и "
+            "статус сессии. Cookie в ответ и аудит не попадает. Недоступно при "
+            "`forgejo_mode=api`."
         ),
         response_model=ForgejoUserOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -828,7 +904,10 @@ def create_app(
         "/api/v1/forgejo-users/{user_id}/check",
         tags=["control"],
         summary="Проверить сессию пользователя Forgejo",
-        description="Проверяет cookie запросом `/api/v1/user` и обновляет статус.",
+        description=(
+            "Проверяет cookie веб-маршрутом `GET /user/settings` и обновляет "
+            "статус. Недоступно при `forgejo_mode=api`."
+        ),
         response_model=ForgejoUserOut,
         responses=COMMON_ERROR_RESPONSES,
     )
@@ -1375,7 +1454,8 @@ def create_app(
         summary="Доска проекта",
         description=(
             "Возвращает проект с колонками и карточками ишуев. Требует claim "
-            "`project.read` и доступ к проекту."
+            "`project.read` и доступ к проекту; карточки репозиториев вне "
+            "allowlist `repos` скрываются."
         ),
         response_model=BoardOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -1395,9 +1475,9 @@ def create_app(
         tags=["projects"],
         summary="Ишуи проекта",
         description=(
-            "Возвращает карточки ишуев проекта. Параметр `repo` ограничивает "
-            "выборку одним репозиторием организации. Требует claim "
-            "`project.issue.list`."
+            "Возвращает карточки ишуев проекта, отфильтрованные по allowlist "
+            "`repos`. Параметр `repo` ограничивает выборку одним репозиторием "
+            "организации. Требует claim `project.issue.list`."
         ),
         response_model=ProjectIssuesOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -1532,7 +1612,8 @@ def create_app(
         summary="Доска проекта пользователя",
         description=(
             "Возвращает проект уровня пользователя с колонками и карточками. "
-            "Требует claim `project.read` и доступ к проекту."
+            "Требует claim `project.read` и доступ к проекту; карточки "
+            "репозиториев вне allowlist `repos` скрываются."
         ),
         response_model=BoardOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -1552,9 +1633,10 @@ def create_app(
         tags=["projects"],
         summary="Ишуи проекта пользователя",
         description=(
-            "Возвращает карточки ишуев проекта пользователя. Параметр `repo` "
-            "ограничивает выборку одним репозиторием этого пользователя. Требует "
-            "claim `project.issue.list`."
+            "Возвращает карточки ишуев проекта пользователя, отфильтрованные "
+            "по allowlist `repos`. Параметр `repo` ограничивает выборку одним "
+            "репозиторием этого пользователя. Требует claim "
+            "`project.issue.list`."
         ),
         response_model=ProjectIssuesOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -1644,6 +1726,30 @@ def create_app(
         return project_service.move_issue_in_project(
             get_app_state(request), ctx, username, project_id, issue_index, payload
         )
+
+    if settings.forgejo_mode == "api":
+        def _disabled_route(route: Any) -> bool:
+            path = getattr(route, "path", "")
+            methods = getattr(route, "methods", set()) or set()
+            if path.startswith("/api/v1/orgs/") or path.startswith("/api/v1/users/"):
+                return True
+            if path == "/api/v1/forgejo-users" and "POST" in methods:
+                return True
+            if path in {
+                "/api/v1/forgejo-users/{user_id}/cookie",
+                "/api/v1/forgejo-users/{user_id}/check",
+            } and "POST" in methods:
+                return True
+            return False
+    elif settings.forgejo_mode == "web":
+        def _disabled_route(route: Any) -> bool:
+            return getattr(route, "path", "").startswith("/api/v1/repos/")
+    else:
+        def _disabled_route(route: Any) -> bool:
+            return False
+    app.router.routes = [
+        route for route in app.router.routes if not _disabled_route(route)
+    ]
 
     _install_openapi(app, settings.root_path)
     return app

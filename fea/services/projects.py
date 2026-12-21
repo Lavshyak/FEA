@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 from urllib.parse import quote
 
@@ -42,9 +43,48 @@ def _resolve_repo(project_owner: str, repo_arg: str) -> tuple[str, str]:
     return project_owner, name
 
 
+def _require_web_adapter(state: AppState) -> None:
+    if state.settings.forgejo_mode == "api" or state.web is None:
+        raise not_found("Projects are disabled (forgejo_mode=api)")
+
+
+def _issue_info(
+    state: AppState,
+    ctx: TokenContext,
+    repo_owner: str,
+    repo_name: str,
+    issue_index: int,
+) -> dict[str, Any]:
+    if state.settings.forgejo_mode == "web":
+        _require_web_adapter(state)
+        user_id = _forgejo_user(ctx)
+        path = (
+            f"/{quote(repo_owner, safe='')}/{quote(repo_name, safe='')}"
+            f"/issues/{int(issue_index)}/info"
+        )
+        _, text = state.web.request(user_id, "GET", path)
+        try:
+            data = json.loads(text)
+        except (TypeError, ValueError) as exc:
+            raise upstream_error("Unexpected issue info response") from exc
+        if not isinstance(data, dict):
+            raise upstream_error("Unexpected issue info response")
+        return data
+    return state.api.get_issue(repo_owner, repo_name, issue_index)
+
+
+def _card_allowed(ctx: TokenContext, card: dict[str, Any]) -> bool:
+    owner = card.get("repo_owner")
+    repo = card.get("repo")
+    if not isinstance(owner, str) or not isinstance(repo, str):
+        return False
+    return ctx.claims.allows_repo(owner, repo)
+
+
 def _board(
     state: AppState, ctx: TokenContext, owner: str, project_id: int
 ) -> dict[str, Any]:
+    _require_web_adapter(state)
     if project_id < 1:
         raise invalid_request("project_id must be >= 1")
     user_id = _forgejo_user(ctx)
@@ -71,6 +111,7 @@ def list_projects(
     sort: str | None = None,
     page: int = 1,
 ) -> dict[str, Any]:
+    _require_web_adapter(state)
     owner = validate_name(owner, "project owner")
     require_claim(ctx, "project.read", "read")
     if project_state not in {"open", "closed", "all"}:
@@ -110,7 +151,21 @@ def get_project(
     owner = validate_name(owner, "project owner")
     require_claim(ctx, "project.read", "read")
     board = _get_board_and_check_scope(state, ctx, owner, project_id)
-    return board_dto(project_id, owner, board)
+    filtered = {
+        **board,
+        "columns": [
+            {
+                **column,
+                "cards": [
+                    card
+                    for card in column.get("cards", [])
+                    if _card_allowed(ctx, card)
+                ],
+            }
+            for column in board.get("columns", [])
+        ],
+    }
+    return board_dto(project_id, owner, filtered)
 
 
 def list_project_issues(
@@ -131,6 +186,8 @@ def list_project_issues(
     board = _get_board_and_check_scope(state, ctx, owner, project_id)
     items = []
     for card in board_all_cards(board):
+        if not _card_allowed(ctx, card):
+            continue
         if repo_filter is not None and card.get("repo") != repo_filter:
             continue
         if repo_filter is not None and card.get("repo_owner") and (
@@ -171,10 +228,11 @@ def add_issue_to_project(
 ) -> dict[str, Any]:
     owner = validate_name(owner, "project owner")
     require_claim(ctx, "project.issue.add", "write")
+    _require_web_adapter(state)
     repo_owner, repo_name = _resolve_repo(owner, payload.repo)
     require_repo(ctx, repo_owner, repo_name)
 
-    raw_issue = state.api.get_issue(repo_owner, repo_name, payload.issue_index)
+    raw_issue = _issue_info(state, ctx, repo_owner, repo_name, payload.issue_index)
     if raw_issue.get("pull_request"):
         raise invalid_request("Only issues can be added to a project")
     internal_id = int(raw_issue["id"])
@@ -250,12 +308,13 @@ def remove_issue_from_project(
 ) -> dict[str, Any]:
     owner = validate_name(owner, "project owner")
     require_claim(ctx, "project.issue.remove", "write")
+    _require_web_adapter(state)
     repo_owner, repo_name = _resolve_repo(owner, repo)
     require_repo(ctx, repo_owner, repo_name)
     if issue_index < 1:
         raise invalid_request("issue_index must be >= 1")
 
-    raw_issue = state.api.get_issue(repo_owner, repo_name, issue_index)
+    raw_issue = _issue_info(state, ctx, repo_owner, repo_name, issue_index)
     internal_id = int(raw_issue["id"])
     board = _get_board_and_check_scope(state, ctx, owner, project_id)
     card = find_card(board, internal_id)
@@ -303,12 +362,13 @@ def move_issue_in_project(
 ) -> dict[str, Any]:
     owner = validate_name(owner, "project owner")
     require_claim(ctx, "project.issue.move", "write")
+    _require_web_adapter(state)
     repo_owner, repo_name = _resolve_repo(owner, payload.repo)
     require_repo(ctx, repo_owner, repo_name)
     if issue_index < 1:
         raise invalid_request("issue_index must be >= 1")
 
-    raw_issue = state.api.get_issue(repo_owner, repo_name, issue_index)
+    raw_issue = _issue_info(state, ctx, repo_owner, repo_name, issue_index)
     internal_id = int(raw_issue["id"])
     board = _get_board_and_check_scope(state, ctx, owner, project_id)
     card = find_card(board, internal_id)

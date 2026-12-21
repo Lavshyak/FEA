@@ -268,16 +268,18 @@ claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007)
   проверяется чтением доски (Forgejo глотает ошибки и отдаёт
   `200 {"ok":true}`); идемпотентность добавления/удаления; `column_id`
   реализован через move.
-- `fea/db.py` — SQLite WAL: `fea_users`, `forgejo_users`, `tokens`,
-  `audit_log`.
+- `fea/db.py` — SQLite WAL: `fea_users`, `fea_sessions`, `forgejo_users`,
+  `tokens`, `audit_log`.
 - `fea/cli.py` — `keygen`, `serve`, `openapi`, `fj-user add/list/check`,
   `fea-user create/list/reset-password`, `token create/list/revoke/reissue`,
   `audit list`.
-- `tests/` — 51 тест на 2026-12-21 (`python3 -m unittest discover -s tests`):
+- `tests/` — 73 теста на 2026-12-21 (`python3 -m unittest discover -s tests`):
   mock Forgejo 17.0.4 (API + web), CRUD ишуев/комментариев/лейблов,
   привязка к проекту, колонки, swallowed 200, истёкшая сессия, права/
   scopes, claims YAML и категории r/w, control API, web-UI разметка,
-  rate limit, лимит тела, path/override, аудит, CLI-цикл.
+  rate limit (login/control), лимит тела (включая chunked), path/override,
+  аудит, CLI-цикл, режимы `forgejo_mode`, отзыв сессий, конкурентные
+  обновления администраторов, фильтрация карточек проектов.
 - Документация: `README.md` (quick start), `docs/api.md` (эндпоинты/DTO),
   `docs/decisions.md` (ADR-012: Python/FastAPI вместо Go в v0.1).
 
@@ -292,19 +294,22 @@ Swagger UI `/api/v1/docs`, а `/` отдаёт web-UI.
 README и roadmap).
 
 Актуальные ограничения v0.2 (подробнее — `docs/status.md`):
-- rate limit по токену, не по IP; лимит тела проверяется по `Content-Length`;
+- rate limit хранится в памяти процесса и считается по `request.client.host`;
+  доверенных reverse-proxy с `X-Forwarded-For` нет;
 - отдельного idempotency-key для POST нет (идемпотентны только проектные
   добавление/удаление и отзыв токена);
 - HTML-доска Forgejo парсится ограниченным набором правил под 17.0.4;
-- web-UI статический, без сборщика.
+- web-UI статический, без сборщика;
+- JWT/cookie, выданные до появления `fea_sessions`, после обновления
+  отклоняются — нужен повторный вход.
 
 ## Открытые вопросы и следующие шаги
 
 - Проектные операции — на официальный Project API, когда выйдет релиз Forgejo
   с `read:project`/`write:project` (сейчас web-адаптер под 17.0.4).
 - Возможные улучшения v0.3: метрики/расширенный healthcheck, idempotency-key,
-  rate limit по IP, поддержка Gitea, упаковка в один Go-бинарник при
-  необходимости (см. `docs/status.md`).
+  конфигурация доверенных reverse-proxy для `X-Forwarded-For`, поддержка
+  Gitea, упаковка в один Go-бинарник при необходимости (см. `docs/status.md`).
 - Открытые продуктовые вопросы виденья (`docs/vision.md`): самостоятельная
   регистрация (выкл./инвайты), grace-период при перевыпуске, обязательность
   `forgejoAPIVersion`, хранение ресурсов claims, история версий прав в аудите.
@@ -380,7 +385,7 @@ PY
   (`python3 -m fea openapi --output docs/openapi.json`; CLI-ключ `openapi`
   без `--config`). `test_openapi_artifact_is_committed_and_current` сверяет
   артефакт с генератором. `docs/permissions.md` и `docs/vision.md` обновлены.
-- **Тесты.** 51 тест, `python3 -m unittest discover -s tests`.
+- **Тесты.** 51 тест на тот момент (сейчас 73), `python3 -m unittest discover -s tests`.
   `test_control.py` проверяет нормализацию через `/api/v1/tokens/validate`,
   инъекцию `claim-kinds` в HTML и порядок ключей; `test_claims.py` —
   `normalize_right_value`, `ACTION_KINDS`, `has()` на вручную собранных
@@ -400,6 +405,73 @@ PY
   `Network.clearBrowserCookies` (профиль Chromium может сохранить сессию).
   Для action-токенов в демо-БД `owner_user_id = NULL`, иначе в карточках
   появляется лишнее «владелец admin» и ломается вёрстка сводки.
+
+## Исправления findings №1–9 (2026-12-21)
+
+Нетривиальные детали реализации (подробности — `docs/findings.md`):
+
+- **№1 `verify_cookie`**: Forgejo 17.0.4 не принимает session-cookie на
+  `/api/v1/user` (`401 token is required`). Проверка идёт через web
+  `GET /user/settings`: логин берётся из `input name="name"` (`value` или
+  `data-name`); редирект на `/user/login` или отсутствие поля — ошибка.
+  Mock Forgejo повторяет это поведение.
+- **№2 парсер проектов**: в HTML Forgejo на проект две ссылки с одинаковым
+  `href`: название и `Edit`. `_ProjectsListParser` сохраняет первую непустую
+  ссылку и игнорирует `Edit`; mock добавляет ссылку `Edit` в список.
+- **№3 лимит тела**: `guard_and_audit` читает `request.stream()` с
+  накоплением до `max_body_bytes` и при превышении сразу отдаёт `413`;
+  принятое тело кэшируется в `request._body` (иначе Starlette 1.10
+  `_CachedRequest` отдаёт downstream пустое тело). Нечисловой/отрицательный
+  `Content-Length` → `400`, завышенный → `413`. Chunked без
+  `Content-Length` ограничивается так же.
+- **№4 allowlist**: `_validate_resource_list` требует `/` и непустые
+  owner/name; шаблоны без `/` дают `400` при create/update/validate.
+  `allows_repo`/`allows_project` матчат только `owner/name` / `owner/id` /
+  `owner/title` (вручную собранные `Claims` с голыми шаблонами не матчат
+  ничего).
+- **№5 rate limit**: `RateLimiter.consume(buckets)` атомарно проверяет все
+  бакеты и инкрементит только если все свободны. Ключи: login —
+  `login-user:{ip}:{normalized_username}` (`login_rate_limit`, env
+  `FEA_LOGIN_RATE_LIMIT`) и `login-ip:{ip}` (`login_ip_rate_limit`, env
+  `FEA_LOGIN_IP_RATE_LIMIT`); action API — `token:{id}` + `action-ip:{ip}`;
+  control token — `control-token:{id}` + `control-ip:{ip}`; JWT/cookie —
+  `control-ip:{ip}` + `fea-session:{user_id}`. `429` несёт `Retry-After`.
+  `client_ip()` использует `request.client.host`, `X-Forwarded-For`
+  игнорируется; в `fea/cli.py` `uvicorn.run(..., proxy_headers=False,
+  forwarded_allow_ips=None)` — без этого uvicorn сам подменяет
+  `request.client.host` из `X-Forwarded-For` (по умолчанию доверяет
+  `127.0.0.1`) и лимит по IP обходится заголовком. `auth_login` выставляет `actor_id=fea_login:{username}` до
+  `consume_or_429`, чтобы `429` тоже попадал в аудит с username; после
+  успеха — `fea_user:{id}`. Пароль в аудит не пишется.
+- **№6 сессии**: таблица `fea_sessions(jti, user_id, created_at, expires_at,
+  revoked_at)`. `_issue_session` создаёт запись при login/refresh;
+  `_require_active_session` проверяет наличие/владельца/срок/отзыв при
+  JWT и cookie. `refresh` выпускает новую сессию и отзывает `ctx.jti`;
+  `logout` отзывает `ctx.jti`; `update_fea_user` отзывает все сессии
+  пользователя при смене `password_hash`, роли или `disabled`. Старые
+  JWT/cookie без записи в `fea_sessions` → `401 FEA session is not
+  recognized`. В `tests/test_control.py` `jwt_headers` создаёт сессию.
+  После смены пароля `app.js` вызывает `loseSession()`.
+- **№7 карточки проектов**: `get_project` и `list_project_issues` (включая
+  `?repo=`) пропускают только карточки с `claims.allows_repo(owner, repo)`;
+  `project.read`/`project.issue.list` не раскрывают карточки репозиториев
+  вне `repos`.
+- **№8 последний админ**: `db.update_fea_user_protecting_admins` выполняет
+  чтение/подсчёт/UPDATE в `BEGIN IMMEDIATE`, возвращает
+  `updated|conflict|not_found`; `control.update_fea_user` маппит в
+  `200/409/404`. Конкурентные тесты — два потока и два HTTP-клиента.
+- **№9 `forgejo_mode`**: `create_app` не создаёт `WebSessionManager` в `api`,
+  удаляет из роутера `/api/v1/orgs/...`, `/api/v1/users/...` и
+  cookie-мутации `/forgejo-users` (`POST` collection, `/cookie`, `/check`);
+  в `web` удаляет все `/api/v1/repos/...`. `services/control.py`,
+  `forgejo/web.py`, `forgejo/client.py` и CLI (`fj-user add/check`) тоже
+  защищают запрещённые режимы. В `web` внутренний ID ишуя берётся web
+  `GET /{owner}/{repo}/issues/{index}/info` (mock Forgejo его отдаёт);
+  `hybrid` использует REST API. В `api` `GET /api/v1/forgejo-users` остаётся,
+  поэтому `POST` на collection даёт `405`, а не `404`.
+- **OpenAPI**: после правок описаний в `fea/app.py` перегенерировать
+  `docs/openapi.json` (`python3 -m fea openapi --output docs/openapi.json`);
+  `test_openapi_artifact_is_committed_and_current` сверяет артефакт.
 
 ## Ресурсные allowlist'ы (2026-12-21)
 

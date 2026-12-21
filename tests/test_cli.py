@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -233,6 +234,46 @@ project.issue.add: w
         )
         self.assertEqual(code, 1)
         self.assertIn("Cookie validation failed", err)
+
+    def test_serve_does_not_trust_forwarded_headers(self):
+        with patch("uvicorn.run") as run:
+            code, _out, err = self.run_cli("serve")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(run.called)
+        kwargs = run.call_args.kwargs
+        self.assertIs(kwargs.get("proxy_headers"), False)
+        self.assertIsNone(kwargs.get("forwarded_allow_ips"))
+
+    def test_cookie_operations_disabled_in_api_mode(self):
+        api_config = Path(self.tmp.name) / "config-api.yml"
+        api_config.write_text(
+            self.config_path.read_text(encoding="utf-8").replace(
+                "forgejo_mode: hybrid", "forgejo_mode: api"
+            ),
+            encoding="utf-8",
+        )
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli_main(
+                [
+                    "--config",
+                    str(api_config),
+                    "fj-user",
+                    "add",
+                    "--cookie",
+                    "session=valid-session",
+                ]
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("forgejo_mode=api", err.getvalue())
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli_main(
+                ["--config", str(api_config), "fj-user", "check", "1"]
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("forgejo_mode=api", err.getvalue())
 
     def test_invalid_claims_are_rejected(self):
         code, out, _ = self.run_cli(

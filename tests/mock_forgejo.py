@@ -61,6 +61,48 @@ class MockForgejo:
             ],
         }
 
+    def add_issue(
+        self,
+        owner: str,
+        repo: str,
+        title: str,
+        *,
+        index: int | None = None,
+        body: str = "",
+        state: str = "open",
+        pull_request: bool = False,
+    ) -> dict:
+        key = (owner, repo)
+        if key not in self.repos:
+            self.add_repo(owner, repo)
+        if index is None:
+            index = self.repo_issues.get(key, 0) + 1
+        self.repo_issues[key] = max(self.repo_issues.get(key, 0), index)
+        iid = self._next_issue_id
+        self._next_issue_id += 1
+        issue = {
+            "id": iid,
+            "key": (owner, repo, index),
+            "owner": owner,
+            "repo": repo,
+            "index": index,
+            "title": title,
+            "body": body,
+            "state": state,
+            "author": "bot",
+            "assignees": [],
+            "label_ids": [],
+            "milestone": None,
+            "due_date": None,
+            "created_at": "2026-12-20T09:00:00Z",
+            "updated_at": "2026-12-20T09:00:00Z",
+            "closed_at": "2026-12-20T09:05:00Z" if state == "closed" else None,
+        }
+        if pull_request:
+            issue["pull_request"] = {"merged": False}
+        self.issues[(owner, repo, index)] = issue
+        return issue
+
     # ---- helpers --------------------------------------------------------
 
     def _find_label(self, owner: str, repo: str, value) -> dict | None:
@@ -169,7 +211,9 @@ class MockForgejo:
             items.append(
                 f'<li class="milestone-card"><h3><a class="muted tw-break-anywhere" '
                 f'href="/{org}/-/projects/{p["id"]}">{html.escape(p["title"])}</a></h3>'
-                f'<div class="content markup">desc</div></li>'
+                f'<div class="content markup">desc</div>'
+                f'<a class="ui tiny button" href="/{org}/-/projects/{p["id"]}">'
+                f'<svg></svg>Edit</a></li>'
             )
         return (
             f'<html><body><div class="list-header"></div><div class="milestone-list">'
@@ -267,14 +311,10 @@ class _Handler(BaseHTTPRequestHandler):
         return f"http://{host}"
 
     def _require_api_auth(self) -> bool:
-        path = urlsplit(self.path).path
-        if path == "/api/v1/user":
-            if not self._web_session_ok():
-                self._error(401, "unauthorized")
-                return False
-            return True
+        # Forgejo 17.0.4 accepts only PAT/OAuth/etc. on /api/v1; session
+        # cookies are not a valid API authentication method.
         if self.headers.get("Authorization") != f"token {self.mock.pat}":
-            self._error(401, "unauthorized")
+            self._error(401, "token is required")
             return False
         return True
 
@@ -518,6 +558,20 @@ class _Handler(BaseHTTPRequestHandler):
         if not path.startswith("/api/"):
             mock.last_web_headers = {k.lower(): v for k, v in self.headers.items()}
 
+        # User settings page (cookie validation route)
+        m = re.match(r"^/user/settings$", path)
+        if m and method == "GET":
+            if not self._web_session_ok():
+                self._send(303, b"", "text/plain", {"Location": "/user/login"})
+                return
+            body = (
+                '<html><body><form><input name="name" value="bot" '
+                'data-name="bot" autofocus required maxlength="40"></form>'
+                "</body></html>"
+            ).encode()
+            self._send(200, body, "text/html; charset=utf-8")
+            return
+
         # projects list
         m = re.match(r"^/([^/]+)/-/projects$", path)
         if m and method == "GET":
@@ -558,6 +612,19 @@ class _Handler(BaseHTTPRequestHandler):
             for item in body.get("issues", []):
                 mock.move_issue(int(pid_s), int(cid_s), int(item["issueID"]), int(item.get("sorting", 0)))
             self._json(200, {"ok": True})
+            return
+
+        # issue <-> project binding
+        m = re.match(r"^/([^/]+)/([^/]+)/issues/(\d+)/info$", path)
+        if m and method == "GET":
+            if not self._require_web_auth():
+                return
+            owner, repo, index_s = m.groups()
+            issue = mock._find_issue(owner, repo, int(index_s))
+            if issue is None:
+                self._error(404, "issue not found")
+                return
+            self._json(200, mock._issue_public(issue))
             return
 
         # issue <-> project binding

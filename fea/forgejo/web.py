@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import json
+from html.parser import HTMLParser
 from http.cookies import CookieError, SimpleCookie
 from typing import Any
 from urllib.parse import urlsplit
@@ -12,6 +12,7 @@ from ..crypto import decrypt_json, encrypt_json
 from ..db import Database
 from ..errors import (
     FEAError,
+    invalid_request,
     not_found,
     session_expired,
     upstream_error,
@@ -55,6 +56,22 @@ def parse_cookie_header(text: str) -> dict[str, str]:
     return cookies
 
 
+class _SettingsUserParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.login: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "input" or self.login is not None:
+            return
+        values = {k.lower(): (v or "") for k, v in attrs}
+        if values.get("name") != "name":
+            return
+        candidate = (values.get("value") or values.get("data-name") or "").strip()
+        if candidate:
+            self.login = candidate
+
+
 def verify_cookie(
     base_url: str,
     cookies: dict[str, str],
@@ -62,9 +79,11 @@ def verify_cookie(
     timeout: float = 10.0,
     max_response_bytes: int = 2 * 1024 * 1024,
 ) -> tuple[str, dict[str, str]]:
-    """Validate cookies against Forgejo GET /api/v1/user.
+    """Validate cookies against Forgejo web page GET /user/settings.
 
-    Returns (login, updated_cookies). Raises CookieValidationError when invalid.
+    Forgejo 17.0.4 does not accept a session cookie on /api/v1/user, so the
+    authenticated profile settings page is used instead. Returns
+    (login, updated_cookies). Raises CookieValidationError when invalid.
     """
     if not cookies:
         raise CookieValidationError("Cookie jar is empty")
@@ -75,9 +94,12 @@ def verify_cookie(
             cookies=cookies,
             timeout=timeout,
             follow_redirects=False,
-            headers={"Accept": "application/json", "User-Agent": "FEA/0.1"},
+            headers={
+                "Accept": "text/html,application/xhtml+xml",
+                "User-Agent": "FEA/0.1",
+            },
         ) as client:
-            response = client.get("/api/v1/user")
+            response = client.get("/user/settings")
             content = response.content
             if len(content) > max_response_bytes:
                 raise CookieValidationError("Upstream response is too large")
@@ -86,14 +108,18 @@ def verify_cookie(
                     f"Forgejo rejected the session (HTTP {response.status_code})"
                 )
             try:
-                data = json.loads(content.decode("utf-8"))
-            except Exception as exc:
-                raise CookieValidationError("Forgejo returned invalid JSON") from exc
-            login = data.get("login") if isinstance(data, dict) else None
-            if not isinstance(login, str) or not login:
-                raise CookieValidationError("Forgejo response has no login")
+                html = content.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise CookieValidationError("Forgejo returned invalid HTML") from exc
+            parser = _SettingsUserParser()
+            parser.feed(html)
+            parser.close()
+            if not parser.login:
+                raise CookieValidationError(
+                    "Forgejo settings page has no username"
+                )
             updated = {c.name: c.value for c in client.cookies.jar} or dict(cookies)
-            return login, updated
+            return parser.login, updated
     except httpx.HTTPError as exc:
         raise CookieValidationError("Forgejo is unavailable") from exc
 
@@ -111,6 +137,10 @@ class WebSessionManager:
         return self.settings.cookie_key_bytes()
 
     def _load_cookies(self, user_id: int) -> dict[str, str]:
+        if self.settings.forgejo_mode == "api":
+            raise invalid_request(
+                "Web adapter is disabled (forgejo_mode=api)"
+            )
         row = self.db.get_forgejo_user(user_id)
         if row is None:
             raise session_expired("Forgejo user session is not configured")

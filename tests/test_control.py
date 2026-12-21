@@ -5,6 +5,7 @@ import io
 import json
 import re
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -42,7 +43,16 @@ class ControlTestBase(FEATestBase):
         )
 
     def jwt_headers(self, user: dict) -> dict[str, str]:
-        token, _exp, _jti, _csrf = issue_access_token(self.settings, user)
+        token, exp, jti, _csrf = issue_access_token(self.settings, user)
+        from datetime import datetime, timezone
+
+        from fea.db import iso
+
+        self.db.create_fea_session(
+            jti,
+            int(user["id"]),
+            iso(datetime.fromtimestamp(exp, tz=timezone.utc)),
+        )
         return {"Authorization": f"Bearer {token}"}
 
     def login(self, client: TestClient, username: str, password: str):
@@ -169,6 +179,10 @@ class TestBootstrapAndAuth(ControlTestBase):
             self.assertEqual(r.status_code, 200, r.text)
             self.assertFalse(r.json()["fea_user"]["must_change_password"])
 
+            # Password change revokes all existing sessions; sign in again.
+            r = client.get("/api/v1/tokens")
+            self.assertEqual(r.status_code, 401)
+
             # Old password no longer works, new one does.
             other = TestClient(app)
             try:
@@ -179,6 +193,10 @@ class TestBootstrapAndAuth(ControlTestBase):
                 self.assertEqual(r.status_code, 200, r.text)
             finally:
                 other.close()
+
+            r = self.login(client, username, "NewPassword456!")
+            self.assertEqual(r.status_code, 200, r.text)
+            csrf = r.json()["csrf_token"]
 
             # Session cookie can refresh (with CSRF) and logout clears it.
             r = client.post(
@@ -268,6 +286,271 @@ class TestBootstrapAndAuth(ControlTestBase):
             self.assertEqual(r.status_code, 401)
         finally:
             client.close()
+
+
+class TestSessionRevocation(ControlTestBase):
+    def _bearer(self, token: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {token}"}
+
+    def _cookie(self, token: str) -> dict[str, str]:
+        return {"Cookie": f"fea_session={token}"}
+
+    def test_refresh_rotates_and_revokes_old_session(self):
+        self.make_fea_user("ada", "AdminPass123!")
+        client = TestClient(self.app)
+        other = TestClient(self.app)
+        try:
+            r = self.login(client, "ada", "AdminPass123!")
+            self.assertEqual(r.status_code, 200, r.text)
+            old_jwt = r.json()["access_token"]
+            old_csrf = r.json()["csrf_token"]
+
+            r = client.get("/api/v1/tokens", headers=self._bearer(old_jwt))
+            self.assertEqual(r.status_code, 200)
+
+            # Refresh via Bearer JWT rotates the session and revokes the old jti.
+            r = client.post(
+                "/api/v1/auth/refresh", headers=self._bearer(old_jwt)
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            new_jwt = r.json()["access_token"]
+            new_csrf = r.json()["csrf_token"]
+            self.assertNotEqual(new_jwt, old_jwt)
+            self.assertNotEqual(new_csrf, old_csrf)
+
+            self.assertEqual(
+                other.get("/api/v1/tokens", headers=self._bearer(old_jwt)).status_code,
+                401,
+            )
+            self.assertEqual(
+                other.get(
+                    "/api/v1/auth/session", headers=self._cookie(old_jwt)
+                ).status_code,
+                401,
+            )
+            self.assertEqual(
+                other.get("/api/v1/tokens", headers=self._bearer(new_jwt)).status_code,
+                200,
+            )
+            self.assertEqual(
+                other.get("/api/v1/auth/session", headers=self._cookie(new_jwt)).status_code,
+                200,
+            )
+        finally:
+            other.close()
+            client.close()
+
+    def test_logout_revokes_session(self):
+        self.make_fea_user("ada", "AdminPass123!")
+        client = TestClient(self.app)
+        other = TestClient(self.app)
+        try:
+            r = self.login(client, "ada", "AdminPass123!")
+            self.assertEqual(r.status_code, 200, r.text)
+            jwt = r.json()["access_token"]
+            csrf = r.json()["csrf_token"]
+
+            r = client.post(
+                "/api/v1/auth/logout", headers={"X-FEA-CSRF": csrf}
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+
+            self.assertEqual(
+                other.get(
+                    "/api/v1/auth/session", headers=self._cookie(jwt)
+                ).status_code,
+                401,
+            )
+            self.assertEqual(
+                other.get("/api/v1/tokens", headers=self._bearer(jwt)).status_code,
+                401,
+            )
+        finally:
+            other.close()
+            client.close()
+
+    def test_password_change_revokes_all_sessions(self):
+        self.make_fea_user("ada", "AdminPass123!")
+        c1 = TestClient(self.app)
+        c2 = TestClient(self.app)
+        other = TestClient(self.app)
+        try:
+            r1 = self.login(c1, "ada", "AdminPass123!")
+            r2 = self.login(c2, "ada", "AdminPass123!")
+            self.assertEqual(r1.status_code, 200, r1.text)
+            self.assertEqual(r2.status_code, 200, r2.text)
+            jwt1 = r1.json()["access_token"]
+            jwt2 = r2.json()["access_token"]
+            csrf1 = r1.json()["csrf_token"]
+
+            r = c1.post(
+                "/api/v1/auth/password",
+                headers={"X-FEA-CSRF": csrf1},
+                json={
+                    "current_password": "AdminPass123!",
+                    "new_password": "NewPassword456!",
+                },
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+
+            for jwt in (jwt1, jwt2):
+                self.assertEqual(
+                    other.get(
+                        "/api/v1/auth/session", headers=self._bearer(jwt)
+                    ).status_code,
+                    401,
+                )
+                self.assertEqual(
+                    other.get(
+                        "/api/v1/auth/session", headers=self._cookie(jwt)
+                    ).status_code,
+                    401,
+                )
+
+            r = self.login(other, "ada", "NewPassword456!")
+            self.assertEqual(r.status_code, 200, r.text)
+        finally:
+            other.close()
+            c2.close()
+            c1.close()
+
+    def test_admin_reset_role_and_disable_revoke_user_sessions(self):
+        admin = self.make_fea_user("ada", "AdminPass123!", role="admin")
+        bob = self.make_fea_user("bob", "Password123!", role="user")
+        admin_headers = self.jwt_headers(admin)
+        bob_client = TestClient(self.app)
+        other = TestClient(self.app)
+        try:
+            r = self.login(bob_client, "bob", "Password123!")
+            self.assertEqual(r.status_code, 200, r.text)
+            bob_jwt = r.json()["access_token"]
+            self.assertEqual(
+                other.get("/api/v1/tokens", headers=self._bearer(bob_jwt)).status_code,
+                200,
+            )
+
+            r = self.client.post(
+                f"/api/v1/fea-users/{bob['id']}/reset-password",
+                headers=admin_headers,
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            temp_password = r.json()["temporary_password"]
+            self.assertEqual(
+                other.get("/api/v1/tokens", headers=self._bearer(bob_jwt)).status_code,
+                401,
+            )
+
+            # New login after reset, then role change revokes that session too.
+            r = self.login(bob_client, "bob", temp_password)
+            self.assertEqual(r.status_code, 200, r.text)
+            bob_jwt2 = r.json()["access_token"]
+            self.assertEqual(
+                other.get(
+                    "/api/v1/auth/session", headers=self._bearer(bob_jwt2)
+                ).status_code,
+                200,
+            )
+            r = self.client.patch(
+                f"/api/v1/fea-users/{bob['id']}",
+                headers=admin_headers,
+                json={"role": "admin"},
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(
+                other.get(
+                    "/api/v1/auth/session", headers=self._bearer(bob_jwt2)
+                ).status_code,
+                401,
+            )
+
+            r = self.login(bob_client, "bob", temp_password)
+            self.assertEqual(r.status_code, 200, r.text)
+            bob_jwt3 = r.json()["access_token"]
+            r = self.client.patch(
+                f"/api/v1/fea-users/{bob['id']}",
+                headers=admin_headers,
+                json={"status": "disabled"},
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(
+                other.get(
+                    "/api/v1/auth/session", headers=self._bearer(bob_jwt3)
+                ).status_code,
+                401,
+            )
+        finally:
+            other.close()
+            bob_client.close()
+
+
+class TestConcurrentAdminUpdates(ControlTestBase):
+    def _two_active_admins(self):
+        bootstrap = self.db.get_fea_user_by_username("admin")
+        if bootstrap is not None:
+            self.db.update_fea_user(int(bootstrap["id"]), status="disabled")
+        a = self.make_fea_user("ada", "AdminPass123!", role="admin")
+        b = self.make_fea_user("bob", "Password123!", role="admin")
+        return a, b
+
+    def test_concurrent_db_updates_keep_one_active_admin(self):
+        a, b = self._two_active_admins()
+        barrier = threading.Barrier(2)
+        outcomes: list[str] = []
+
+        def worker(target_id: int) -> None:
+            barrier.wait(timeout=5)
+            outcome, _ = self.db.update_fea_user_protecting_admins(
+                target_id, role="user"
+            )
+            outcomes.append(outcome)
+
+        threads = [
+            threading.Thread(target=worker, args=(int(a["id"]),)),
+            threading.Thread(target=worker, args=(int(b["id"]),)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        self.assertEqual(sorted(outcomes), ["conflict", "updated"])
+        self.assertEqual(self.db.count_active_admins(), 1)
+
+    def test_concurrent_http_demotions_keep_one_active_admin(self):
+        a, b = self._two_active_admins()
+        headers_a = self.jwt_headers(a)
+        headers_b = self.jwt_headers(b)
+        barrier = threading.Barrier(2)
+        results: dict[str, int] = {}
+
+        def worker(name: str, target_id: int, headers: dict[str, str]) -> None:
+            client = TestClient(self.app)
+            try:
+                barrier.wait(timeout=5)
+                r = client.patch(
+                    f"/api/v1/fea-users/{target_id}",
+                    headers=headers,
+                    json={"role": "user"},
+                )
+                results[name] = r.status_code
+            finally:
+                client.close()
+
+        t1 = threading.Thread(
+            target=worker, args=("a", int(b["id"]), headers_a)
+        )
+        t2 = threading.Thread(
+            target=worker, args=("b", int(a["id"]), headers_b)
+        )
+        for thread in (t1, t2):
+            thread.start()
+        for thread in (t1, t2):
+            thread.join(timeout=10)
+
+        self.assertEqual(self.db.count_active_admins(), 1)
+        self.assertIn(200, results.values())
+        self.assertTrue(
+            any(code in (401, 409) for code in results.values()), results
+        )
 
 
 class TestControlUsersAndForgejoUsers(ControlTestBase):
@@ -632,6 +915,35 @@ class TestControlTokens(ControlTestBase):
 
         r = self.client.get("/api/v1/tokens/999999", headers=headers)
         self.assertEqual(r.status_code, 404)
+
+    def test_bare_resource_claims_are_rejected(self):
+        admin = self.make_fea_user("ada", "AdminPass123!")
+        headers = self.jwt_headers(admin)
+        bad_claims = (
+            "expiresAt: 2099-01-01T00:00:00Z\nrepos: [\"app\"]\nissue.read: r\n",
+            "expiresAt: 2099-01-01T00:00:00Z\nprojects: [\"Board\"]\nproject.read: r\n",
+            "expiresAt: 2099-01-01T00:00:00Z\nprojects: [\"1\"]\nproject.read: r\n",
+        )
+        for claims_yaml in bad_claims:
+            with self.subTest(claims_yaml=claims_yaml):
+                r = self.client.post(
+                    "/api/v1/tokens/validate",
+                    headers=headers,
+                    json={"claims_yaml": claims_yaml},
+                )
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.json()["error"]["code"], "INVALID_REQUEST")
+                r = self.client.post(
+                    "/api/v1/tokens",
+                    headers=headers,
+                    json={
+                        "kind": "control",
+                        "name": "bad-scope",
+                        "claims_yaml": claims_yaml,
+                    },
+                )
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.json()["error"]["code"], "INVALID_REQUEST")
 
     def test_regular_user_sees_and_manages_only_own_tokens(self):
         admin = self.make_fea_user("ada", "AdminPass123!", role="admin")

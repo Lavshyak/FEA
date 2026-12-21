@@ -60,11 +60,26 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     app = create_app(settings)
     host = args.host or settings.listen_host
     port = args.port or settings.listen_port
-    uvicorn.run(app, host=host, port=port, log_level=args.log_level)
+    # Never trust client-supplied X-Forwarded-For: there is no trusted-proxy
+    # configuration, so uvicorn must keep request.client.host from the socket.
+    uvicorn.run(
+        app,
+        host=host,
+        port=port,
+        log_level=args.log_level,
+        proxy_headers=False,
+        forwarded_allow_ips=None,
+    )
     return 0
 
 
 def _cmd_fj_user_add(args: argparse.Namespace, settings: Settings, db: Database) -> int:
+    if settings.forgejo_mode == "api":
+        print(
+            "Cookie operations are disabled (forgejo_mode=api)",
+            file=sys.stderr,
+        )
+        return 1
     raw_cookie = _read_cookie(args)
     try:
         cookies = parse_cookie_header(raw_cookie)
@@ -106,6 +121,12 @@ def _cmd_fj_user_list(settings: Settings, db: Database) -> int:
 
 
 def _cmd_fj_user_check(args: argparse.Namespace, settings: Settings, db: Database) -> int:
+    if settings.forgejo_mode == "api":
+        print(
+            "Cookie operations are disabled (forgejo_mode=api)",
+            file=sys.stderr,
+        )
+        return 1
     manager = WebSessionManager(settings, db)
     try:
         login = manager.check_session(args.id)

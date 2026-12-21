@@ -49,6 +49,7 @@ class FEAUserContext:
     csrf_token: str | None = None
     expires_at: int | None = None
     request_token_id: int | None = None
+    jti: str | None = None
 
 
 class RateLimiter:
@@ -58,19 +59,43 @@ class RateLimiter:
         self._lock = threading.Lock()
 
     def allow(self, key: str, per_minute: int | None = None) -> bool:
-        limit = per_minute or self.default_per_minute
-        if limit <= 0:
-            return True
+        allowed, _retry_after = self.consume([(key, per_minute)])
+        return allowed
+
+    def consume(
+        self, buckets: list[tuple[str, int | None]]
+    ) -> tuple[bool, int]:
+        """Check and record a hit in all buckets atomically.
+
+        Returns (allowed, retry_after_seconds). If any bucket is exhausted no
+        bucket is incremented.
+        """
         now = time.monotonic()
+        cutoff = now - 60.0
+        normalized: list[tuple[str, int]] = []
+        seen: set[str] = set()
+        for key, per_minute in buckets:
+            limit = self.default_per_minute if per_minute is None else per_minute
+            if limit <= 0 or key in seen:
+                continue
+            seen.add(key)
+            normalized.append((key, limit))
         with self._lock:
-            hits = self._hits.setdefault(key, deque())
-            cutoff = now - 60.0
-            while hits and hits[0] < cutoff:
-                hits.popleft()
-            if len(hits) >= limit:
-                return False
-            hits.append(now)
-            return True
+            retry_after = 0
+            states: list[deque[float]] = []
+            for key, limit in normalized:
+                hits = self._hits.setdefault(key, deque())
+                while hits and hits[0] < cutoff:
+                    hits.popleft()
+                if len(hits) >= limit:
+                    wait = max(1, int(60.0 - (now - hits[0])) + 1)
+                    retry_after = max(retry_after, wait)
+                states.append(hits)
+            if retry_after:
+                return False, min(60, retry_after)
+            for hits in states:
+                hits.append(now)
+            return True, 0
 
     def reset(self) -> None:
         with self._lock:
@@ -79,6 +104,32 @@ class RateLimiter:
 
 def get_app_state(request: Request) -> AppState:
     return request.app.state.fea
+
+
+def client_ip(request: Request) -> str:
+    """Client IP from the ASGI server.
+
+    X-Forwarded-For is deliberately ignored: there is no trusted-proxy
+    configuration, so a client-supplied header must not bypass rate limits.
+    """
+    return request.client.host if request.client else "unknown"
+
+
+def _rate_limited(retry_after: int) -> FEAError:
+    return FEAError(
+        429,
+        "RATE_LIMITED",
+        "Rate limit exceeded",
+        headers={"Retry-After": str(max(1, retry_after))},
+    )
+
+
+def _consume_or_429(
+    state: AppState, buckets: list[tuple[str, int | None]]
+) -> None:
+    allowed, retry_after = state.limiter.consume(buckets)
+    if not allowed:
+        raise _rate_limited(retry_after)
 
 
 def _bearer_token(request: Request) -> str:
@@ -129,13 +180,13 @@ def authenticate_action(request: Request) -> TokenContext:
     if claims.expires_at <= now:
         raise unauthenticated("Token has expired")
 
-    if not state.limiter.allow(f"token:{token_id}"):
-        raise FEAError(
-            429,
-            "RATE_LIMITED",
-            "Rate limit exceeded",
-            headers={"Retry-After": "60"},
-        )
+    _consume_or_429(
+        state,
+        [
+            (f"token:{token_id}", state.settings.default_rate_limit),
+            (f"action-ip:{client_ip(request)}", state.settings.default_rate_limit),
+        ],
+    )
 
     state.db.touch_token_last_used(token_id)
     request.state.token_id = token_id
@@ -163,6 +214,34 @@ def _active_fea_user(state: AppState, user_id: int) -> dict[str, Any]:
     return user
 
 
+def _require_active_session(state: AppState, payload: dict[str, Any]) -> str:
+    jti = str(payload["jti"])
+    session = state.db.get_fea_session(jti)
+    if session is None:
+        raise unauthenticated("FEA session is not recognized")
+    if session.get("revoked_at"):
+        raise unauthenticated("FEA session has been revoked")
+    if int(session["user_id"]) != int(payload["sub"]):
+        raise unauthenticated("FEA session is invalid")
+    expires_at = parse_iso(session.get("expires_at"))
+    if expires_at is None or expires_at <= datetime.now(timezone.utc):
+        raise unauthenticated("FEA session has expired")
+    return jti
+
+
+def _enforce_user_rate_limit(
+    request: Request, state: AppState, user: dict[str, Any]
+) -> None:
+    limit = state.settings.default_rate_limit
+    _consume_or_429(
+        state,
+        [
+            (f"control-ip:{client_ip(request)}", limit),
+            (f"fea-session:{int(user['id'])}", limit),
+        ],
+    )
+
+
 def _from_session_cookie(request: Request, state: AppState) -> FEAUserContext:
     raw = request.cookies.get(SESSION_COOKIE_NAME, "")
     payload = decode_access_token(state.settings, raw)
@@ -174,6 +253,8 @@ def _from_session_cookie(request: Request, state: AppState) -> FEAUserContext:
         or payload.get("username") != user["username"]
     ):
         raise unauthenticated("FEA session is stale; sign in again")
+    jti = _require_active_session(state, payload)
+    _enforce_user_rate_limit(request, state, user)
     csrf = csrf_token_for_payload(state.settings, payload)
     if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
         provided = request.headers.get("x-fea-csrf", "")
@@ -187,6 +268,7 @@ def _from_session_cookie(request: Request, state: AppState) -> FEAUserContext:
         via="cookie",
         csrf_token=csrf,
         expires_at=int(payload["exp"]),
+        jti=jti,
     )
 
 
@@ -218,13 +300,13 @@ def _control_token_context(
         )
     except FEAError as exc:
         raise unauthenticated("Control token has invalid claims") from exc
-    if not state.limiter.allow(f"control-token:{token_id}"):
-        raise FEAError(
-            429,
-            "RATE_LIMITED",
-            "Rate limit exceeded",
-            headers={"Retry-After": "60"},
-        )
+    _consume_or_429(
+        state,
+        [
+            (f"control-token:{token_id}", state.settings.default_rate_limit),
+            (f"control-ip:{client_ip(request)}", state.settings.default_rate_limit),
+        ],
+    )
     if row["owner_user_id"] is None:
         raise permission_denied("Control token is not linked to a FEA user")
     user = _active_fea_user(state, int(row["owner_user_id"]))
@@ -260,12 +342,15 @@ def authenticate_control(request: Request) -> FEAUserContext:
         or payload.get("username") != user["username"]
     ):
         raise unauthenticated("FEA access token is stale; sign in again")
+    jti = _require_active_session(state, payload)
+    _enforce_user_rate_limit(request, state, user)
     request.state.actor_id = f"fea_user:{user['id']}"
     return FEAUserContext(
         user=user,
         via="jwt",
         csrf_token=csrf_token_for_payload(state.settings, payload),
         expires_at=int(payload["exp"]),
+        jti=jti,
     )
 
 

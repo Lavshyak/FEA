@@ -174,15 +174,16 @@ class Claims:
         return any(self.has(a, mode) for a in actions)
 
     def allows_repo(self, owner: str, repo: str) -> bool:
-        # repos — явный allowlist: пустой список не разрешает ни один репозиторий.
+        # repos — явный allowlist вида owner/repo: пустой список не разрешает
+        # ни один репозиторий, шаблоны без owner/ не матчатся.
         if not self.repos:
             return False
         full = f"{owner}/{repo}".lower()
         for pattern in self.repos:
-            p = pattern.lower()
-            if fnmatch.fnmatchcase(full, p):
-                return True
-            if "/" not in p and fnmatch.fnmatchcase(repo.lower(), p):
+            # Keep direct calls safe even if claims were constructed manually.
+            if "/" not in pattern:
+                continue
+            if fnmatch.fnmatchcase(full, pattern.lower()):
                 return True
         return False
 
@@ -192,17 +193,16 @@ class Claims:
         project_id: int | str,
         title: str | None = None,
     ) -> bool:
-        # projects — явный allowlist: пустой список не разрешает ни один проект.
+        # projects — явный allowlist вида owner/id или owner/title: пустой
+        # список не разрешает ни один проект; без owner/ шаблоны не матчатся.
         if not self.projects:
             return False
-        candidates = {
-            f"{owner}/{project_id}".lower(),
-            str(project_id).lower(),
-        }
+        candidates = {f"{owner}/{project_id}".lower()}
         if title:
             candidates.add(f"{owner}/{title}".lower())
-            candidates.add(title.lower())
         for pattern in self.projects:
+            if "/" not in pattern:
+                continue
             p = pattern.lower()
             for cand in candidates:
                 if fnmatch.fnmatchcase(cand, p):
@@ -238,7 +238,17 @@ def _validate_resource_list(value: Any, name: str) -> list[str]:
         raise ClaimsValidationError(f"{name} must be a list of non-empty strings")
     if len(value) > 1000:
         raise ClaimsValidationError(f"{name} has too many entries")
-    return [v.strip() for v in value]
+    entries: list[str] = []
+    for raw in value:
+        entry = raw.strip()
+        owner_part, sep, rest = entry.partition("/")
+        if not sep or not owner_part.strip() or not rest.strip():
+            raise ClaimsValidationError(
+                f"{name} entries must be explicit owner/name patterns "
+                f"(owner/ prefix is required), got: {entry!r}"
+            )
+        entries.append(entry)
+    return entries
 
 
 def normalize_right_value(action: str, value: str) -> str | None:

@@ -59,6 +59,8 @@ class ForgejoAPIClient:
         data: dict[str, Any] | None = None,
         retry_get: bool = True,
     ) -> Any:
+        if self.settings.forgejo_mode == "web":
+            raise not_found("REST API adapter is disabled (forgejo_mode=web)")
         if not path.startswith("/api/v1/"):
             raise RuntimeError("API adapter refuses non-/api/v1 paths")
         attempts = 2 if (method == "GET" and retry_get) else 1

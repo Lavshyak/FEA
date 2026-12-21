@@ -99,6 +99,18 @@ def _fea_user_dto(state: AppState, user: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _issue_session(
+    state: AppState, user: dict[str, Any]
+) -> tuple[str, int, str, str]:
+    token, exp, jti, csrf = issue_access_token(state.settings, user)
+    state.db.create_fea_session(
+        jti,
+        int(user["id"]),
+        iso(datetime.fromtimestamp(exp, tz=timezone.utc)),
+    )
+    return token, exp, jti, csrf
+
+
 def login(state: AppState, payload: LoginRequest) -> dict[str, Any]:
     username = payload.username.strip()
     user = state.db.get_fea_user_by_username(username) if username else None
@@ -111,7 +123,7 @@ def login(state: AppState, payload: LoginRequest) -> dict[str, Any]:
     now = iso(utcnow())
     state.db.update_fea_user(int(user["id"]), last_login_at=now)
     user = state.db.get_fea_user(int(user["id"])) or user
-    token, exp, _jti, csrf = issue_access_token(state.settings, user)
+    token, exp, _jti, csrf = _issue_session(state, user)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -136,7 +148,10 @@ def refresh_session(state: AppState, ctx: FEAUserContext) -> dict[str, Any]:
     user = state.db.get_fea_user(int(ctx.user["id"]))
     if user is None or user["status"] != "active":
         raise unauthenticated("FEA user is not active")
-    token, exp, _jti, csrf = issue_access_token(state.settings, user)
+    token, exp, _new_jti, csrf = _issue_session(state, user)
+    # Rotation: issue the replacement first, then revoke the previous session.
+    if ctx.jti:
+        state.db.revoke_fea_session(ctx.jti)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -144,6 +159,12 @@ def refresh_session(state: AppState, ctx: FEAUserContext) -> dict[str, Any]:
         "csrf_token": csrf,
         "fea_user": _fea_user_dto(state, user),
     }
+
+
+def logout_session(state: AppState, ctx: FEAUserContext) -> dict[str, Any]:
+    if ctx.jti:
+        state.db.revoke_fea_session(ctx.jti)
+    return {"ok": True}
 
 
 def change_password(
@@ -209,28 +230,20 @@ def update_fea_user(
     payload: FeaUserUpdate,
 ) -> dict[str, Any]:
     _require_admin(ctx)
-    target = state.db.get_fea_user(user_id)
-    if target is None:
-        raise not_found("FEA user not found")
     fields = payload.model_dump(exclude_unset=True)
     if not fields:
         raise invalid_request("No fields to update")
-    removing_active_admin = (
-        target["role"] == "admin"
-        and target["status"] == "active"
-        and (
-            fields.get("role") == "user"
-            or fields.get("status") == "disabled"
-        )
-    )
-    if removing_active_admin and state.db.count_active_admins() <= 1:
-        raise conflict("At least one active admin is required")
-    updated = state.db.update_fea_user(
+    outcome, updated = state.db.update_fea_user_protecting_admins(
         user_id,
         role=fields.get("role"),
         status=fields.get("status"),
     )
-    return _fea_user_dto(state, updated or target)
+    if outcome == "not_found":
+        raise not_found("FEA user not found")
+    if outcome == "conflict":
+        raise conflict("At least one active admin is required")
+    assert updated is not None
+    return _fea_user_dto(state, updated)
 
 
 def reset_fea_user_password(
@@ -271,6 +284,10 @@ def _forgejo_user_dto(row: dict[str, Any]) -> dict[str, Any]:
 def _validated_cookie(
     state: AppState, payload: ForgejoCredentialsIn
 ) -> tuple[str, dict[str, str]]:
+    if state.settings.forgejo_mode == "api":
+        raise invalid_request(
+            "Cookie operations are disabled (forgejo_mode=api)"
+        )
     try:
         cookies = parse_cookie_header(payload.cookie)
         login, updated = verify_cookie(
@@ -343,6 +360,10 @@ def check_forgejo_user(
     state: AppState, ctx: FEAUserContext, user_id: int
 ) -> dict[str, Any]:
     _require_admin(ctx)
+    if state.settings.forgejo_mode == "api":
+        raise invalid_request(
+            "Cookie operations are disabled (forgejo_mode=api)"
+        )
     target = state.db.get_forgejo_user(user_id)
     if target is None:
         raise not_found("Forgejo user not found")

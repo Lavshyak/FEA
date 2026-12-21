@@ -42,7 +42,9 @@
      токен в чужой API;
    - находит запись по `token_id`/префиксу;
    - сравнивает хэш секрета в constant-time;
-   - проверяет статус (active/revoked), срок действия, rate limit.
+   - проверяет статус (active/revoked), срок действия, rate limit;
+   - для JWT/cookie дополнительно проверяет наличие и активность сессии в
+     `fea_sessions` (отзыв, ротация, срок).
 3. FEA проверяет право на действие и ресурсы:
    - репозиторий;
    - организация;
@@ -58,6 +60,13 @@
 6. FEA преобразует ответ Forgejo в собственный DTO и отдаёт только разрешённые поля.
 7. FEA пишет запись в аудит-лог и возвращает ответ агенту.
 
+Лимит тела проверяется по фактически прочитанным байтам (`request.stream()`,
+включая chunked без `Content-Length`) до вызова обработчика: при превышении
+сразу возвращается `413`, тело целиком не читается. Rate limit ведётся в
+памяти процесса: login — по IP+username и IP, control API — по IP и
+пользователю/токену, action API — по токену и IP; `X-Forwarded-For` не
+доверяется. При превышении — `429` с `Retry-After`.
+
 ## API-адаптер
 
 Предпочтительный путь. Использует официальный REST API Forgejo и PAT бот-аккаунта.
@@ -70,6 +79,17 @@
 
 Минусы:
 - покрытие API неполное (в частности, проекты в Forgejo 17.0.4).
+
+## Режимы `forgejo_mode`
+
+- `hybrid` (по умолчанию) — доступны REST API и web-адаптер (проекты,
+  cookie-операции).
+- `api` — web-адаптер не создаётся; проектные маршруты и cookie-операции
+  (`POST /api/v1/forgejo-users`, `.../cookie`, `.../check`, CLI `fj-user
+  add/check`) отключены; REST API ишуев/комментариев/лейблов работает.
+- `web` — REST-маршруты `/api/v1/repos/...` удалены; проектные операции
+  работают через web-адаптер, внутренний ID ишуя берётся через web
+  `GET /{owner}/{repo}/issues/{index}/info`.
 
 ## Web-адаптер
 
@@ -114,6 +134,9 @@
 fea_users
   id, username, password_hash, role, status, created_at, last_login_at
 
+fea_sessions                     # серверный реестр JWT-сессий (jti)
+  jti, user_id, created_at, expires_at, revoked_at
+
 forgejo_users                    # ранее upstream_accounts
   id, forgejo_url, username, session_ciphertext,
   expires_at, status, updated_at
@@ -149,6 +172,8 @@ db_path: /var/lib/fea/fea.db
 encryption_key_file: /etc/fea/cookie.key
 max_body_bytes: 1048576
 default_rate_limit: 60/min
+login_rate_limit: 10/min       # на IP+username
+login_ip_rate_limit: 30/min    # на IP
 audit_log: /var/log/fea/audit.log
 ```
 

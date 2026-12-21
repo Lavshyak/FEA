@@ -74,8 +74,9 @@ python -m fea keygen --path ./cookie.key
 cp config.example.yml config.yml
 export FEA_CONFIG=./config.yml
 
-# добавить пользователя Forgejo по cookie (cookie проверится через /api/v1/user
-# и дальше хранится только в зашифрованном виде)
+# добавить пользователя Forgejo по cookie (cookie проверится через web-маршрут
+# Forgejo GET /user/settings и дальше хранится только в зашифрованном виде;
+# недоступно при forgejo_mode=api)
 python -m fea fj-user add --cookie "session=..."
 
 # выпустить action token под YAML claims
@@ -210,7 +211,9 @@ Web-UI не создаёт отдельного серверного проце�
   отзыв, перевыпуск, rate limit) и разделение плоскостей;
 - FEA-пользователи (`feaUser`): argon2id-пароли, роли `admin`/`user`,
   первичный администратор с одноразовым временным паролем, JWT + HttpOnly
-  cookie `fea_session`, CSRF `X-FEA-CSRF`, смена/сброс пароля;
+  cookie `fea_session`, серверный реестр сессий с ротацией/отзывом (refresh,
+  logout, смена пароля/роли, disable), CSRF `X-FEA-CSRF`, смена/сброс пароля,
+  rate limit входа и control API;
 - web-UI без сборщика: главный экран пользователей Forgejo с action-токенами,
   добавление/обновление cookie, редактор токена с тумблерами `r`/`w`, сводкой
   выдачи прав и YAML-редактором с двусторонней синхронизацией, пользователи
@@ -219,11 +222,14 @@ Web-UI не создаёт отдельного серверного проце�
   claims, аудит;
 - claims YAML с валидацией (`.NET`-даты, `r`/`w`/`rw`/`x`, запрет
   неизвестных claims/дубликатов/якорей/алиасов; `repos`/`projects` — явные
-  allowlist'ы, пустой список запрещает все ресурсы);
+  allowlist'ы, пустой список запрещает все ресурсы, шаблоны без `/`
+  отклоняются);
 - Forgejo API-адаптер (ишуи, комментарии, лейблы) и web-адаптер для проектов
-  уровня организации и уровня пользователя Forgejo 17.0.4;
-- DTO allowlist, единый формат ошибок, аудит без секретов, лимит тела,
-  нормализация пути;
+  уровня организации и уровня пользователя Forgejo 17.0.4; режимы
+  `forgejo_mode` (`api`/`web`/`hybrid`); карточки проектов фильтруются по
+  allowlist `repos`;
+- DTO allowlist, единый формат ошибок, аудит без секретов, лимит тела по
+  фактически прочитанным байтам (включая chunked), нормализация пути;
 - OpenAPI: артефакт `docs/openapi.json` в репозитории + `/api/v1/openapi.json`
   и Swagger UI `/api/v1/docs`;
 - CLI: `keygen`, `serve`, `openapi`, `fj-user ...`, `fea-user ...`,

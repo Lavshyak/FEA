@@ -10,7 +10,9 @@ forgejo_mode: hybrid          # api | web | hybrid
 encryption_key_file: ./cookie.key
 max_body_bytes: 1048576
 max_response_bytes: 2097152
-default_rate_limit: 60        # запросов в минуту на action token
+default_rate_limit: 60        # запросов в минуту на токен/пользователя/IP
+login_rate_limit: 10          # попыток входа в минуту на IP+username
+login_ip_rate_limit: 30       # попыток входа в минуту на IP
 request_timeout: 10
 audit_enabled: true
 

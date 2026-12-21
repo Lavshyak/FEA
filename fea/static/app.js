@@ -422,11 +422,10 @@ async function changePassword(event) {
       method: "POST",
       body: { current_password: current, new_password: next },
     });
-    state.user = result.fea_user;
-    toast("Пароль изменён", "success");
-    showAppView();
-    scheduleRefresh(new Date(Date.now() + 240000).toISOString());
-    await loadData();
+    // Backend revokes all sessions on password change; sign in again.
+    loseSession();
+    $("login-username").value = result.fea_user.username;
+    toast("Пароль изменён. Войдите с новым паролем.", "success");
   } catch (err) {
     errorBox.textContent = err.message;
     errorBox.hidden = false;

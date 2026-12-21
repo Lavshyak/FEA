@@ -38,7 +38,7 @@
 | 404 | `NOT_FOUND` | Объект не найден или скрыт политикой |
 | 409 | `CONFLICT` | Конфликт состояния |
 | 413 | `INVALID_REQUEST` | Тело запроса больше лимита |
-| 429 | `RATE_LIMITED` | Превышен лимит |
+| 429 | `RATE_LIMITED` | Превышен лимит (заголовок `Retry-After`, секунды) |
 | 502 | `UPSTREAM_ERROR` | Ошибка Forgejo |
 | 503 | `UPSTREAM_SESSION_EXPIRED` | Истекла сессия Forgejo |
 | 503 | `UPSTREAM_UNAVAILABLE` | Forgejo недоступен |
@@ -58,9 +58,9 @@ GET /api/v1/me               # токен/пользователь и его п�
 ```text
 POST /api/v1/auth/login      # логин/пароль -> JWT, CSRF и HttpOnly cookie fea_session
 GET  /api/v1/auth/session    # текущий FEA-пользователь, CSRF, срок действия
-POST /api/v1/auth/refresh    # новый JWT/CSRF и переустановка cookie
-POST /api/v1/auth/logout     # очистка cookie
-POST /api/v1/auth/password   # смена пароля (снимает must_change_password)
+POST /api/v1/auth/refresh    # новый JWT/CSRF и cookie; старая сессия отзывается
+POST /api/v1/auth/logout     # отзыв текущей сессии и очистка cookie
+POST /api/v1/auth/password   # смена пароля; отзывает все сессии пользователя
 ```
 
 JWT — для web-UI и FEA-пользователей; action/control token — для
@@ -71,6 +71,20 @@ control API, control token не принимается в action API. Для coo
 `403 PASSWORD_CHANGE_REQUIRED`. Первичный администратор создаётся при первом
 запуске (`FEA_PRIMARY_ADMIN_USERNAME`, по умолчанию `admin`), его временный
 пароль печатается в stdout один раз.
+
+Сессии FEA-пользователей хранятся на сервере (таблица `fea_sessions`, ключ —
+`jti` из JWT). `refresh` ротирует сессию и отзывает предыдущую; `logout`
+отзывает текущую; смена/сброс пароля, смена роли и отключение пользователя
+отзывают все его сессии. JWT/cookie без активной записи в `fea_sessions`
+отклоняются (`401`).
+
+Rate limit: `POST /api/v1/auth/login` — отдельно по IP+username
+(`login_rate_limit`, по умолчанию 10/мин) и по IP (`login_ip_rate_limit`, 30/мин);
+control API (JWT/cookie) — по IP и FEA-пользователю, control token — по токену и
+IP; action API — по токену и IP. При превышении — `429 RATE_LIMITED` с
+`Retry-After`. `X-Forwarded-For` не доверяется: используется адрес
+соединения. Неуспешные и успешные попытки входа пишутся в аудит с
+`actor_id=fea_login:<username>` (или `fea_user:<id>` после успеха), без пароля.
 
 ### Управление (control plane)
 
@@ -85,10 +99,10 @@ PATCH  /api/v1/fea-users/{user_id}        # admin: роль/статус
 POST   /api/v1/fea-users/{user_id}/reset-password
 
 GET    /api/v1/forgejo-users
-POST   /api/v1/forgejo-users              # admin: добавить по cookie
+POST   /api/v1/forgejo-users              # admin: добавить по cookie (не в forgejo_mode=api)
 GET    /api/v1/forgejo-users/{user_id}
-POST   /api/v1/forgejo-users/{user_id}/cookie
-POST   /api/v1/forgejo-users/{user_id}/check
+POST   /api/v1/forgejo-users/{user_id}/cookie   # не в forgejo_mode=api
+POST   /api/v1/forgejo-users/{user_id}/check    # не в forgejo_mode=api
 
 GET    /api/v1/tokens                     # admin — все, user — только свои
 POST   /api/v1/tokens                     # admin: action/control, claims YAML или JSON
@@ -106,7 +120,9 @@ GET    /api/v1/audit                      # admin: последние запис
 `r|w|rw|x`. Ответ содержит секрет один раз. Для `action` требуется
 `forgejo_user_id`; для `control` он запрещён, а владельцем становится текущий
 FEA-пользователь. Cookie Forgejo и хэши паролей/секретов в ответы и аудит не
-попадают.
+попадают. Cookie при добавлении/обновлении/проверке валидируется веб-маршрутом
+Forgejo `GET /user/settings` (разбор логина из `input name="name"`); в
+`forgejo_mode=api` эти операции недоступны.
 
 ### Ишуи
 
@@ -174,8 +190,11 @@ project.issue.remove, project.issue.move
 Ключи claims YAML — явные allowlist'ы ресурсов: `repos: ["Owner/repo", "Other/*"]`
 и `projects: ["Owner/1", "Owner/ProjectName"]`. Если ключ отсутствует или список
 пуст, не разрешён ни один репозиторий/проект соответственно (deny-by-default);
-для действий над репозиторием/проектом ресурс нужно перечислить явно. Действует
-и ACL Forgejo-аккаунта.
+для действий над репозиторием/проектом ресурс нужно перечислить явно.
+Шаблоны обязаны содержать `/` с непустыми owner и name/id: голые имена и ID
+(`app`, `Board`, `1`) отклоняются при создании/изменении/валидации claims с
+`400 INVALID_REQUEST`; матчинг идёт только по `owner/name`, `owner/id` или
+`owner/title`. Действует и ACL Forgejo-аккаунта.
 
 ### Проекты
 
@@ -203,7 +222,23 @@ POST   /api/v1/users/{username}/projects/{project_id}/issues/{issue_index}/move
 
 Оба набора используют общую сервисную логику и браузерные маршруты Forgejo
 `/{owner}/-/projects...`; репозиторий в `repo` должен принадлежать тому же
-владельцу, что и проект.
+владельцу, что и проект. Карточки на доске (`GET .../projects/{id}`) и в списке
+ишуев (`GET .../projects/{id}/issues`) фильтруются по allowlist `repos`:
+права `project.read`/`project.issue.list` не раскрывают карточки репозиториев
+вне `repos`; явный `?repo=` для неразрешённого репозитория даёт `403`.
+
+Доступность по `forgejo_mode`:
+
+| Режим | REST API ишуев/комментариев/лейблов | Проекты (web) | Cookie-операции |
+|---|---|---|---|
+| `hybrid` | ✅ | ✅ | ✅ |
+| `api` | ✅ | ❌ (маршруты удалены) | ❌ (маршруты удалены/`400`) |
+| `web` | ❌ (маршруты удалены) | ✅ (внутренний ID ишуя — web `/{owner}/{repo}/issues/{index}/info`) | ✅ |
+
+`GET /api/v1/forgejo-users` (список/чтение метаданных) остаётся доступен во
+всех режимах; добавление/обновление/проверка cookie в `api` недоступны.
+В `web`-режиме action-токены по-прежнему работают для `/api/v1/me` и проектных
+эндпоинтов.
 
 Добавление ишуя в проект:
 
@@ -222,9 +257,10 @@ POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues
 `repo` — имя репозитория в той же организации (или `Owner/repo`);
 `column_id` необязателен — без него ишуй попадает в колонку проекта по
 умолчанию. FEA проверяет право `project.issue.add` для организации, проекта и
-репозитория, получает внутренний `id` ишуя через официальный API, выполняет
-операцию через web-адаптер (пока нет API) и возвращает нормализованный
-`ProjectIssue` DTO:
+репозитория, получает внутренний `id` ишуя через официальный REST API (в
+`forgejo_mode=web` — через web `GET /{owner}/{repo}/issues/{index}/info`),
+выполняет операцию через web-адаптер (пока нет API) и возвращает
+нормализованный `ProjectIssue` DTO:
 
 ```json
 {
@@ -252,8 +288,9 @@ POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues/4/move
 указанную колонку.
 
 FEA проверяет право `project.issue.add` для организации, проекта, колонки и
-репозитория, выполняет операцию через web-адаптер (пока нет API) и возвращает
-нормализованный `ProjectIssue` DTO.
+репозитория, получает внутренний ID ишуя (REST API в `hybrid`/`api`, web
+`/issues/{index}/info` в `web`), выполняет операцию через web-адаптер (пока нет
+API) и возвращает нормализованный `ProjectIssue` DTO.
 
 Перед вызовом web-маршрута FEA обязан сам проверить входные данные:
 
@@ -298,9 +335,13 @@ FEA проверяет право `project.issue.add` для организац�
 - Проверка метода и action-маршрута, без произвольного проксирования.
 - Нормализация пути: запрет `..`, `%2e%2e`, двойных слешей, `;`, лишних слэшей.
 - Запрет `CONNECT`, WebSocket/Upgrade, `X-HTTP-Method-Override`.
-- Лимит размера тела (например, 1 MiB).
+- Лимит размера тела (например, 1 MiB) считается по фактически прочитанным
+  байтам, включая `Transfer-Encoding: chunked` без `Content-Length`; при
+  превышении — ранний `413` без чтения тела целиком. Некорректный
+  `Content-Length` — `400`.
 - Таймауты и ограничение параллелизма.
-- Rate limit по токену и IP.
+- Rate limit: login по IP+username и IP, action API по токену и IP, control API
+  по IP и пользователю/токену; `X-Forwarded-For` не доверяется.
 - Идемпотентность: для POST — либо явный idempotency key, либо запрет
   автоматических повторов.
 

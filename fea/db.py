@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ class Database:
         if path != ":memory:":
             Path(path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
         self._memory_conn: sqlite3.Connection | None = None
+        self._memory_lock = threading.RLock()
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -104,6 +106,17 @@ class Database:
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
+
+                CREATE TABLE IF NOT EXISTS fea_sessions (
+                    jti TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES fea_users(id),
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    revoked_at TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_fea_sessions_user
+                    ON fea_sessions(user_id);
                 """
             )
             token_columns = {
@@ -242,13 +255,181 @@ class Database:
         fields.append("updated_at = ?")
         values.append(iso(utcnow()))
         values.append(user_id)
+        now = iso(utcnow())
+        revoke_sessions = (
+            password_hash is not None
+            or status == "disabled"
+            or role is not None
+        )
         conn = self._connect()
         try:
             conn.execute(
                 f"UPDATE fea_users SET {', '.join(fields)} WHERE id = ?", values
             )
+            if revoke_sessions:
+                conn.execute(
+                    """
+                    UPDATE fea_sessions
+                    SET revoked_at = COALESCE(revoked_at, ?)
+                    WHERE user_id = ? AND revoked_at IS NULL
+                    """,
+                    (now, user_id),
+                )
             conn.commit()
             return self.get_fea_user(user_id)
+        finally:
+            if self.path != ":memory:":
+                conn.close()
+
+    def update_fea_user_protecting_admins(
+        self,
+        user_id: int,
+        *,
+        role: str | None = None,
+        status: str | None = None,
+    ) -> tuple[str, dict[str, Any] | None]:
+        """Atomically change role/status without removing the last active admin.
+
+        Returns (outcome, user) where outcome is "updated", "not_found" or
+        "conflict". The count and the update run in one BEGIN IMMEDIATE
+        transaction, so concurrent requests cannot demote/disable both of the
+        last two active administrators.
+        """
+        now = iso(utcnow())
+        conn = self._connect()
+        memory_guard = self._memory_lock if self.path == ":memory:" else None
+        if memory_guard is not None:
+            memory_guard.acquire()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT * FROM fea_users WHERE id = ?", (user_id,)
+            ).fetchone()
+            if row is None:
+                conn.rollback()
+                return "not_found", None
+            target = dict(row)
+            new_role = target["role"] if role is None else role
+            new_status = target["status"] if status is None else status
+            removing_active_admin = (
+                target["role"] == "admin"
+                and target["status"] == "active"
+                and (
+                    (target["role"] == "admin" and new_role != "admin")
+                    or (target["status"] == "active" and new_status != "active")
+                )
+            )
+            if removing_active_admin:
+                count_row = conn.execute(
+                    """
+                    SELECT COUNT(*) AS n FROM fea_users
+                    WHERE role = 'admin' AND status = 'active'
+                    """
+                ).fetchone()
+                if count_row is not None and int(count_row["n"]) <= 1:
+                    conn.rollback()
+                    return "conflict", target
+            fields: list[str] = []
+            values: list[Any] = []
+            if role is not None:
+                fields.append("role = ?")
+                values.append(role)
+            if status is not None:
+                fields.append("status = ?")
+                values.append(status)
+            if fields:
+                fields.append("updated_at = ?")
+                values.append(now)
+                values.append(user_id)
+                conn.execute(
+                    f"UPDATE fea_users SET {', '.join(fields)} WHERE id = ?",
+                    values,
+                )
+                if role is not None or new_status == "disabled":
+                    conn.execute(
+                        """
+                        UPDATE fea_sessions
+                        SET revoked_at = COALESCE(revoked_at, ?)
+                        WHERE user_id = ? AND revoked_at IS NULL
+                        """,
+                        (now, user_id),
+                    )
+            conn.commit()
+            fresh = conn.execute(
+                "SELECT * FROM fea_users WHERE id = ?", (user_id,)
+            ).fetchone()
+            return "updated", (dict(fresh) if fresh else target)
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            if memory_guard is not None:
+                memory_guard.release()
+            if self.path != ":memory:":
+                conn.close()
+
+    # ---- FEA user sessions (JWT jti) -----------------------------------
+
+    def create_fea_session(
+        self, jti: str, user_id: int, expires_at: str
+    ) -> None:
+        conn = self._connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO fea_sessions (jti, user_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (jti, user_id, iso(utcnow()), expires_at),
+            )
+            conn.commit()
+        finally:
+            if self.path != ":memory:":
+                conn.close()
+
+    def get_fea_session(self, jti: str) -> dict[str, Any] | None:
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM fea_sessions WHERE jti = ?", (jti,)
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            if self.path != ":memory:":
+                conn.close()
+
+    def revoke_fea_session(self, jti: str) -> bool:
+        now = iso(utcnow())
+        conn = self._connect()
+        try:
+            cur = conn.execute(
+                """
+                UPDATE fea_sessions
+                SET revoked_at = COALESCE(revoked_at, ?)
+                WHERE jti = ? AND revoked_at IS NULL
+                """,
+                (now, jti),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            if self.path != ":memory:":
+                conn.close()
+
+    def revoke_fea_sessions_for_user(self, user_id: int) -> int:
+        now = iso(utcnow())
+        conn = self._connect()
+        try:
+            cur = conn.execute(
+                """
+                UPDATE fea_sessions
+                SET revoked_at = COALESCE(revoked_at, ?)
+                WHERE user_id = ? AND revoked_at IS NULL
+                """,
+                (now, user_id),
+            )
+            conn.commit()
+            return cur.rowcount
         finally:
             if self.path != ":memory:":
                 conn.close()

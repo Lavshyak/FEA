@@ -114,6 +114,43 @@ project.issue.add: w
         self.assertFalse(claims.allows_project("Acme", 1, "Board"))
         self.assertFalse(claims.allows_project("Acme", 1))
 
+    def test_bare_resource_patterns_are_rejected(self):
+        future_ts = future()
+        for key, value in (
+            ("repos", '["app"]'),
+            ("repos", '["/app"]'),
+            ("repos", '["Acme/"]'),
+            ("repos", '["Acme/ "]'),
+            ("projects", '["Board"]'),
+            ("projects", '["1"]'),
+            ("projects", '["/1"]'),
+            ("projects", '["Acme/"]'),
+        ):
+            with self.subTest(key=key, value=value):
+                with self.assertRaises(ClaimsValidationError):
+                    parse_claims(
+                        f"expiresAt: {future_ts}\n{key}: {value}\nissue.read: r\n"
+                    )
+
+    def test_manually_constructed_bare_patterns_do_not_match(self):
+        claims = Claims(
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            forgejo_api_version="17.0.4",
+            repos=["app", "*"],
+            projects=["Board", "1", "*"],
+        )
+        self.assertFalse(claims.allows_repo("Acme", "app"))
+        self.assertFalse(claims.allows_project("Acme", 1, "Board"))
+        # Явные шаблоны с owner/ работают как раньше.
+        explicit = Claims(
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            forgejo_api_version="17.0.4",
+            repos=["Acme/*"],
+            projects=["Acme/*"],
+        )
+        self.assertTrue(explicit.allows_repo("Acme", "app"))
+        self.assertTrue(explicit.allows_project("Acme", 1, "Board"))
+
     def test_has_any(self):
         claims = parse_claims(BASE)
         self.assertTrue(claims.has_any(("issue.read", "issue.delete"), "read"))

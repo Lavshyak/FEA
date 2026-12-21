@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FEA — Forgejo Extended API",
-    "description": "\nFEA (**Forgejo Extended API**) — action-based шлюз перед Forgejo для ИИ-агентов\nи автоматизаций, с web-UI и control API для управления токенами.\n\nАгент не получает cookie, пароль или персональный токен Forgejo. Он получает\nсобственный action-токен FEA, в котором явно перечислены разрешённые действия\nи ресурсы. FEA проверяет claims и выполняет операцию от имени заранее\nнастроенного аккаунта Forgejo: через официальный REST API, а для операций,\nкоторых в API ещё нет (проекты/доски Forgejo 17.0.4), — через ограниченный\nweb-адаптер. Проекты поддерживаются как на уровне организации, так и на уровне\nпользователя Forgejo (`/api/v1/users/{username}/projects...`).\n\n## Аутентификация\n\n- **Action API** (`/api/v1/repos/...`, `/api/v1/orgs/.../projects...`,\n  `/api/v1/users/.../projects...`, `/api/v1/me`): `Authorization: Bearer\n  fea_act_<id>_<secret>`.\n- **Control API** (`/api/v1/fea-users`, `/api/v1/forgejo-users`,\n  `/api/v1/tokens`, `/api/v1/audit`): JWT FEA-пользователя (`Authorization:\n  Bearer <JWT>`), control-токен `Authorization: Bearer fea_ctl_<id>_<secret>`\n  или HttpOnly cookie сессии web-UI `fea_session`. Для изменяющих запросов с\n  cookie обязателен заголовок `X-FEA-CSRF` (значение выдаёт `/api/v1/auth/login`\n  и `/api/v1/auth/session`).\n- `/api/v1/healthz`, `/api/v1/auth/login`, `/api/v1/openapi.json` и web-UI\n  доступны без аутентификации.\n\nControl-токены не принимаются в action API, action-токены не принимаются в\ncontrol API. Токены хранятся в БД только как SHA-256-хэш секрета и показываются\nодин раз при выпуске/перевыпуске.\n\n## Права (claims)\n\nПрава выдаются в YAML и проверяются по принципу deny-by-default:\n\n- действия: `issue.*`, `issue.comment.*`, `issue.label.*`, `project.*`;\n- режимы: `r` — чтение, `w` — запись, `rw` — чтение и запись, `x` — запрет\n  (нормализуется в отсутствие claim); у действий только на чтение остаётся\n  только `r` (`rw` → `r`, `w` отбрасывается), у действий только на запись —\n  только `w` (`rw` → `w`, `r` отбрасывается);\n- обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;\n- явные allowlist'ы ресурсов `repos: [\"Owner/repo\", \"Owner/*\"]` и\n  `projects: [\"Owner/1\", \"Owner/ProjectName\"]`: пустой или отсутствующий\n  список не разрешает ни один репозиторий/проект соответственно.\n\n## Роли FEA-пользователей\n\n- `admin`: управляет пользователями FEA, пользователями Forgejo, любыми\n  токенами и смотрит аудит.\n- `user`: видит и управляет только своими токенами; чужие токены и список\n  пользователей Forgejo скрыты. Менять claims и привязку к Forgejo может только\n  администратор.\n\n## Формат ошибок\n\nОшибки всегда возвращаются в едином виде:\n\n```json\n{\"error\": {\"code\": \"PERMISSION_DENIED\", \"message\": \"...\"}}\n```\n\nОсновные коды: `INVALID_REQUEST`, `UNAUTHENTICATED`, `PERMISSION_DENIED`,\n`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `PASSWORD_CHANGE_REQUIRED`,\n`UPSTREAM_ERROR`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_SESSION_EXPIRED`.\n\n## DTO и безопасность\n\nОтветы формируются по allowlist: сырые поля Forgejo (внутренние ID,\n`repository`, `original_author`, `assets` и т.п.) наружу не отдаются.\nCookie Forgejo и пароли FEA-пользователей хранятся только в защищённом виде и\nникогда не возвращаются API. Каждый запрос пишется в аудит-лог без секретов.\n\nПодробная документация: `README.md` и каталог `docs/` репозитория.\n",
+    "description": "\nFEA (**Forgejo Extended API**) — action-based шлюз перед Forgejo для ИИ-агентов\nи автоматизаций, с web-UI и control API для управления токенами.\n\nАгент не получает cookie, пароль или персональный токен Forgejo. Он получает\nсобственный action-токен FEA, в котором явно перечислены разрешённые действия\nи ресурсы. FEA проверяет claims и выполняет операцию от имени заранее\nнастроенного аккаунта Forgejo: через официальный REST API, а для операций,\nкоторых в API ещё нет (проекты/доски Forgejo 17.0.4), — через ограниченный\nweb-адаптер. Проекты поддерживаются как на уровне организации, так и на уровне\nпользователя Forgejo (`/api/v1/users/{username}/projects...`).\n\n## Аутентификация\n\n- **Action API** (`/api/v1/repos/...`, `/api/v1/orgs/.../projects...`,\n  `/api/v1/users/.../projects...`, `/api/v1/me`): `Authorization: Bearer\n  fea_act_<id>_<secret>`.\n- **Control API** (`/api/v1/fea-users`, `/api/v1/forgejo-users`,\n  `/api/v1/tokens`, `/api/v1/audit`): JWT FEA-пользователя (`Authorization:\n  Bearer <JWT>`), control-токен `Authorization: Bearer fea_ctl_<id>_<secret>`\n  или HttpOnly cookie сессии web-UI `fea_session`. Для изменяющих запросов с\n  cookie обязателен заголовок `X-FEA-CSRF` (значение выдаёт `/api/v1/auth/login`\n  и `/api/v1/auth/session`).\n- `/api/v1/healthz`, `/api/v1/auth/login`, `/api/v1/openapi.json` и web-UI\n  доступны без аутентификации.\n\nControl-токены не принимаются в action API, action-токены не принимаются в\ncontrol API. Токены хранятся в БД только как SHA-256-хэш секрета и показываются\nодин раз при выпуске/перевыпуске.\n\n## Права (claims)\n\nПрава выдаются в YAML и проверяются по принципу deny-by-default:\n\n- действия: `issue.*`, `issue.comment.*`, `issue.label.*`, `project.*`;\n- режимы: `r` — чтение, `w` — запись, `rw` — чтение и запись, `x` — запрет\n  (нормализуется в отсутствие claim); у действий только на чтение остаётся\n  только `r` (`rw` → `r`, `w` отбрасывается), у действий только на запись —\n  только `w` (`rw` → `w`, `r` отбрасывается);\n- обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;\n- явные allowlist'ы ресурсов `repos: [\"Owner/repo\", \"Owner/*\"]` и\n  `projects: [\"Owner/1\", \"Owner/ProjectName\"]`: пустой или отсутствующий\n  список не разрешает ни один репозиторий/проект соответственно; шаблоны без\n  `/` (голые имена/ID) отклоняются при валидации claims;\n- карточки на доске и в списке ишуев проекта дополнительно фильтруются по\n  allowlist `repos`; право на проект не раскрывает карточки репозиториев вне\n  `repos`.\n\n## Режимы Forgejo (`forgejo_mode`)\n\n- `hybrid` — REST API и web-адаптер (проекты) доступны;\n- `api` — web-адаптер и cookie-операции отключены, проектные эндпоинты\n  недоступны;\n- `web` — только web-адаптер: проектные операции работают, REST-эндпоинты\n  ишуев/комментариев/лейблов отключены.\n\n## Rate limit и лимит тела\n\n- `POST /api/v1/auth/login` ограничивается по IP+username и отдельно по IP;\n  control API (JWT/cookie/control token) — по IP и пользователю/токену;\n  action API — по токену и IP. При превышении возвращается `429 RATE_LIMITED`\n  с заголовком `Retry-After`. `X-Forwarded-For` не учитывается.\n- Лимит `max_body_bytes` применяется к фактически прочитанным байтам тела,\n  включая `Transfer-Encoding: chunked`; некорректный `Content-Length` даёт\n  `400`.\n\n## Роли FEA-пользователей\n\n- `admin`: управляет пользователями FEA, пользователями Forgejo, любыми\n  токенами и смотрит аудит.\n- `user`: видит и управляет только своими токенами; чужие токены и список\n  пользователей Forgejo скрыты. Менять claims и привязку к Forgejo может только\n  администратор.\n\n## Формат ошибок\n\nОшибки всегда возвращаются в едином виде:\n\n```json\n{\"error\": {\"code\": \"PERMISSION_DENIED\", \"message\": \"...\"}}\n```\n\nОсновные коды: `INVALID_REQUEST`, `UNAUTHENTICATED`, `PERMISSION_DENIED`,\n`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `PASSWORD_CHANGE_REQUIRED`,\n`UPSTREAM_ERROR`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_SESSION_EXPIRED`.\n\n## DTO и безопасность\n\nОтветы формируются по allowlist: сырые поля Forgejo (внутренние ID,\n`repository`, `original_author`, `assets` и т.п.) наружу не отдаются.\nCookie Forgejo и пароли FEA-пользователей хранятся только в защищённом виде и\nникогда не возвращаются API. Каждый запрос пишется в аудит-лог без секретов.\n\nПодробная документация: `README.md` и каталог `docs/` репозитория.\n",
     "version": "0.2.0"
   },
   "servers": [
@@ -114,7 +114,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -167,7 +167,7 @@
           "fea-auth"
         ],
         "summary": "Вход FEA-пользователя",
-        "description": "Проверяет логин и пароль, возвращает короткоживущий JWT и CSRF-токен и устанавливает HttpOnly cookie `fea_session`. При первом входе `fea_user.must_change_password=true` — до смены пароля control API отвечает `403 PASSWORD_CHANGE_REQUIRED`.",
+        "description": "Проверяет логин и пароль, возвращает короткоживущий JWT и CSRF-токен и устанавливает HttpOnly cookie `fea_session`. При первом входе `fea_user.must_change_password=true` — до смены пароля control API отвечает `403 PASSWORD_CHANGE_REQUIRED`. Попытки ограничены rate limit'ом по IP+username и по IP (`429` с `Retry-After`).",
         "operationId": "auth_login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -251,7 +251,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -383,7 +383,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -439,7 +439,7 @@
           "fea-auth"
         ],
         "summary": "Обновить JWT и cookie сессии",
-        "description": "Выпускает новый JWT и переустанавливает cookie. Доступно по cookie или Bearer JWT; для cookie требуется `X-FEA-CSRF`.",
+        "description": "Выпускает новый JWT, ротирует сессию и переустанавливает cookie; предыдущая сессия отзывается. Доступно по cookie или Bearer JWT; для cookie требуется `X-FEA-CSRF`.",
         "operationId": "auth_refresh_api_v1_auth_refresh_post",
         "responses": {
           "200": {
@@ -513,7 +513,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -569,7 +569,7 @@
           "fea-auth"
         ],
         "summary": "Выход из web-UI",
-        "description": "Очищает cookie сессии. Для cookie-аутентификации требуется `X-FEA-CSRF`.",
+        "description": "Отзывает текущую сессию на сервере и очищает cookie. Для cookie-аутентификации требуется `X-FEA-CSRF`.",
         "operationId": "auth_logout_api_v1_auth_logout_post",
         "responses": {
           "200": {
@@ -643,7 +643,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -699,7 +699,7 @@
           "fea-auth"
         ],
         "summary": "Сменить пароль FEA-пользователя",
-        "description": "Меняет пароль текущего FEA-пользователя и снимает флаг `must_change_password`. Для cookie-аутентификации требуется `X-FEA-CSRF`.",
+        "description": "Меняет пароль текущего FEA-пользователя, снимает флаг `must_change_password` и отзывает все его сессии. Для cookie-аутентификации требуется `X-FEA-CSRF`.",
         "operationId": "auth_change_password_api_v1_auth_password_post",
         "requestBody": {
           "content": {
@@ -783,7 +783,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -923,7 +923,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1064,7 +1064,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1228,7 +1228,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1382,7 +1382,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1525,7 +1525,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1582,7 +1582,7 @@
           "control"
         ],
         "summary": "Добавить пользователя Forgejo по cookie",
-        "description": "Проверяет cookie запросом к Forgejo, сохраняет её только в зашифрованном виде и возвращает логин и статус сессии. Cookie в ответ и аудит не попадает.",
+        "description": "Проверяет cookie веб-маршрутом Forgejo `GET /user/settings`, сохраняет её только в зашифрованном виде и возвращает логин и статус сессии. Cookie в ответ и аудит не попадает. Недоступно при `forgejo_mode=api`.",
         "operationId": "add_forgejo_user_api_v1_forgejo_users_post",
         "requestBody": {
           "content": {
@@ -1666,7 +1666,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1820,7 +1820,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1984,7 +1984,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2053,7 +2053,7 @@
           "control"
         ],
         "summary": "Проверить сессию пользователя Forgejo",
-        "description": "Проверяет cookie запросом `/api/v1/user` и обновляет статус.",
+        "description": "Проверяет cookie веб-маршрутом `GET /user/settings` и обновляет статус. Недоступно при `forgejo_mode=api`.",
         "operationId": "check_forgejo_user_api_v1_forgejo_users__user_id__check_post",
         "parameters": [
           {
@@ -2138,7 +2138,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2320,7 +2320,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2471,7 +2471,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2624,7 +2624,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2778,7 +2778,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2940,7 +2940,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3092,7 +3092,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3246,7 +3246,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3403,7 +3403,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3782,7 +3782,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3947,7 +3947,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4113,7 +4113,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4287,7 +4287,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4444,7 +4444,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4634,7 +4634,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4808,7 +4808,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4993,7 +4993,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5159,7 +5159,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5316,7 +5316,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5492,7 +5492,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5666,7 +5666,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5841,7 +5841,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6049,7 +6049,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6112,7 +6112,7 @@
           "projects"
         ],
         "summary": "Доска проекта",
-        "description": "Возвращает проект с колонками и карточками ишуев. Требует claim `project.read` и доступ к проекту.",
+        "description": "Возвращает проект с колонками и карточками ишуев. Требует claim `project.read` и доступ к проекту; карточки репозиториев вне allowlist `repos` скрываются.",
         "operationId": "get_project_api_v1_orgs__org__projects__project_id__get",
         "parameters": [
           {
@@ -6206,7 +6206,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6269,7 +6269,7 @@
           "projects"
         ],
         "summary": "Ишуи проекта",
-        "description": "Возвращает карточки ишуев проекта. Параметр `repo` ограничивает выборку одним репозиторием организации. Требует claim `project.issue.list`.",
+        "description": "Возвращает карточки ишуев проекта, отфильтрованные по allowlist `repos`. Параметр `repo` ограничивает выборку одним репозиторием организации. Требует claim `project.issue.list`.",
         "operationId": "list_project_issues_api_v1_orgs__org__projects__project_id__issues_get",
         "parameters": [
           {
@@ -6381,7 +6381,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6546,7 +6546,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6723,7 +6723,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6899,7 +6899,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7107,7 +7107,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7170,7 +7170,7 @@
           "projects"
         ],
         "summary": "Доска проекта пользователя",
-        "description": "Возвращает проект уровня пользователя с колонками и карточками. Требует claim `project.read` и доступ к проекту.",
+        "description": "Возвращает проект уровня пользователя с колонками и карточками. Требует claim `project.read` и доступ к проекту; карточки репозиториев вне allowlist `repos` скрываются.",
         "operationId": "get_user_project_api_v1_users__username__projects__project_id__get",
         "parameters": [
           {
@@ -7264,7 +7264,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7327,7 +7327,7 @@
           "projects"
         ],
         "summary": "Ишуи проекта пользователя",
-        "description": "Возвращает карточки ишуев проекта пользователя. Параметр `repo` ограничивает выборку одним репозиторием этого пользователя. Требует claim `project.issue.list`.",
+        "description": "Возвращает карточки ишуев проекта пользователя, отфильтрованные по allowlist `repos`. Параметр `repo` ограничивает выборку одним репозиторием этого пользователя. Требует claim `project.issue.list`.",
         "operationId": "list_user_project_issues_api_v1_users__username__projects__project_id__issues_get",
         "parameters": [
           {
@@ -7439,7 +7439,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7604,7 +7604,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7781,7 +7781,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7957,7 +7957,7 @@
             }
           },
           "429": {
-            "description": "Превышен rate limit токена.",
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
             "content": {
               "application/json": {
                 "schema": {
