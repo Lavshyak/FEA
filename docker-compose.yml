@@ -27,10 +27,10 @@ services:
       FEA_PRIMARY_ADMIN_USERNAME: "${FEA_PRIMARY_ADMIN_USERNAME:-admin}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    volumes:
-      - fea-data:/data
+    #volumes:
+    #  - fea-data:/data
     security_opt:
       - no-new-privileges:true
 
-volumes:
-  fea-data:
+#volumes:
+#  fea-data:

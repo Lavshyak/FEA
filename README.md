@@ -93,7 +93,10 @@ export FEA_CONFIG=./config.yml
 # добавить пользователя Forgejo по cookie (cookie проверится через web-маршрут
 # Forgejo GET /user/settings и дальше хранится только в зашифрованном виде;
 # недоступно при forgejo_mode=api)
-python -m fea fj-user add --cookie "session=..."
+# Пример формата (подставьте значение cookie session своего аккаунта Forgejo):
+#   session=3f9a2c7d1e8b4a60
+# Можно вставлять как полный заголовок целиком (префикс Cookie: допускается):
+python -m fea fj-user add --cookie "Cookie: session=3f9a2c7d1e8b4a60"
 
 # выпустить action token под YAML claims
 python -m fea token create --name agent-issues --owner agent-issues \

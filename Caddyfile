@@ -16,3 +16,44 @@
 		reverse_proxy fea:8088
 	}
 }
+
+#вот это юзаю
+#{
+#    layer4 {
+#        :6833 {
+#            route {
+#                proxy forgejo:22
+#            }
+#        }
+#    }
+#}
+#
+#:443 {
+#        tls /etc/caddy/certs/xxx.dev.fullchain.crt /etc/caddy/certs/xxx.dev.key
+#
+#        redir /dev/forgejo /dev/forgejo/ 308
+#
+#        handle_path /dev/forgejo/* {
+#                uri strip_prefix /dev/forgejo
+#                reverse_proxy forgejo:3000
+#        }
+#
+#        redir /dev/fea /dev/fea/ 308
+#        handle /dev/fea/* {
+#                encode zstd gzip
+#
+#                header {
+#                        X-Content-Type-Options nosniff
+#                        X-Frame-Options DENY
+#                        Referrer-Policy no-referrer
+#                        -Server
+#                }
+#
+#                reverse_proxy fea:8088
+#        }
+#
+#        handle {
+#                header X-Served-By "Main-Reverse-Proxy"
+#                respond 404
+#        }
+#}

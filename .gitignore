@@ -10,3 +10,4 @@ config.yml
 .idea
 .vscode
 .git
+.artifacts

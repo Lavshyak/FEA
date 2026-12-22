@@ -703,6 +703,23 @@ db.create_forgejo_user(
   | модалка Forgejo cookie | `#forgejo-form`, `#forgejo-cookie`, `#forgejo-save` |
   | аудит | `#audit-body`, `#refresh-audit-btn` |
 
+- Для «Добавить пользователя Forgejo» в поле `#forgejo-cookie` вставляется
+  `Cookie`-заголовок с cookie `session` нужного аккаунта Forgejo, например
+  `session=3f9a2c7d1e8b4a60` или `Cookie: session=3f9a2c7d1e8b4a60`
+  (префикс `Cookie:` и дополнительные cookie вроде `lang` допустимы).
+  На стенде значение удобно получить из cookie-jar:
+
+  ```bash
+  # для feabot; для админа Forgejo — fjadmin.cookies
+  awk -F'\t' '$6=="session" {print "session="$7}' \
+    /tmp/opencode/fj-live/feabot.cookies
+  ```
+
+  Полученную строку вставьте в `#forgejo-cookie`. Если запись `feabot` уже
+  привязана, для проверки именно добавления используйте другой аккаунт
+  Forgejo (например, `fjadmin.cookies`) или обновляйте cookie существующей
+  записи через «Обновить cookie».
+
 - Тексты/ошибки в UI на русском; для проверок удобнее ориентироваться на
   HTTP-статусы/JSON, а в UI — на видимые заголовки/`textContent`.
 - При первом входе UI сам переключится на форму смены пароля; после смены

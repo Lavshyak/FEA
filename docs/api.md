@@ -124,6 +124,18 @@ FEA-пользователь. Cookie Forgejo и хэши паролей/секр
 Forgejo `GET /user/settings` (разбор логина из `input name="name"`); в
 `forgejo_mode=api` эти операции недоступны.
 
+Пример `POST /api/v1/forgejo-users` (или `.../cookie`): в поле `cookie`
+передаётся значение cookie `session` аккаунта Forgejo, можно с префиксом
+`Cookie:` и дополнительными cookie:
+
+```json
+{"cookie": "Cookie: session=3f9a2c7d1e8b4a60"}
+```
+
+Для живого стенда значение `session` берётся из cookie-jar
+`/tmp/opencode/fj-live/feabot.cookies` (или `fjadmin.cookies`), например:
+`awk -F'\t' '$6=="session" {print "session="$7}' /tmp/opencode/fj-live/feabot.cookies`.
+
 ### Ишуи
 
 Требуют action token (`fea_act_*`). Права проверяются по claims токена и
