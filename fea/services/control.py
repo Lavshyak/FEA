@@ -304,7 +304,6 @@ def _validated_cookie(
 def list_forgejo_users(
     state: AppState, ctx: FEAUserContext
 ) -> dict[str, Any]:
-    _require_admin(ctx)
     return {
         "items": [
             _forgejo_user_dto(row) for row in state.db.list_forgejo_users()
@@ -315,7 +314,6 @@ def list_forgejo_users(
 def get_forgejo_user(
     state: AppState, ctx: FEAUserContext, user_id: int
 ) -> dict[str, Any]:
-    _require_admin(ctx)
     row = state.db.get_forgejo_user(user_id)
     if row is None:
         raise not_found("Forgejo user not found")
@@ -325,7 +323,6 @@ def get_forgejo_user(
 def add_forgejo_user(
     state: AppState, ctx: FEAUserContext, payload: ForgejoCredentialsIn
 ) -> dict[str, Any]:
-    _require_admin(ctx)
     login, updated = _validated_cookie(state, payload)
     ciphertext = encrypt_json(state.settings.cookie_key_bytes(), updated)
     try:
@@ -346,7 +343,6 @@ def update_forgejo_user_cookie(
     user_id: int,
     payload: ForgejoCredentialsIn,
 ) -> dict[str, Any]:
-    _require_admin(ctx)
     target = state.db.get_forgejo_user(user_id)
     if target is None:
         raise not_found("Forgejo user not found")
@@ -359,7 +355,6 @@ def update_forgejo_user_cookie(
 def check_forgejo_user(
     state: AppState, ctx: FEAUserContext, user_id: int
 ) -> dict[str, Any]:
-    _require_admin(ctx)
     if state.settings.forgejo_mode == "api":
         raise invalid_request(
             "Cookie operations are disabled (forgejo_mode=api)"
@@ -491,7 +486,8 @@ def _require_active_forgejo_user(state: AppState, forgejo_user_id: int) -> None:
 def create_token(
     state: AppState, ctx: FEAUserContext, payload: TokenCreate
 ) -> dict[str, Any]:
-    _require_admin(ctx)
+    if payload.kind == "control" and ctx.user["role"] != "admin":
+        raise permission_denied("Only admin can create control tokens")
     name = payload.name.strip()
     if not name:
         raise invalid_request("name is required")

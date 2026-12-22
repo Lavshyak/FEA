@@ -707,13 +707,36 @@ class TestControlUsersAndForgejoUsers(ControlTestBase):
         finally:
             self.mock.session_valid = True
 
-        # Non-admin cannot see or manage Forgejo users.
+        # A regular FEA user can list and manage Forgejo users too.
         bob = self.make_fea_user("bob", role="user")
         bob_headers = self.jwt_headers(bob)
-        self.assertEqual(
-            self.client.get("/api/v1/forgejo-users", headers=bob_headers).status_code,
-            403,
+        r = self.client.get("/api/v1/forgejo-users", headers=bob_headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn(data["id"], [u["id"] for u in r.json()["items"]])
+        self.assertNotIn("session_ciphertext", r.text)
+        self.assertNotIn("valid-session", r.text)
+
+        r = self.client.get(
+            f"/api/v1/forgejo-users/{data['id']}", headers=bob_headers
         )
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.client.post(
+            "/api/v1/forgejo-users",
+            headers=bob_headers,
+            json={"cookie": "session=valid-session"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        bob_fj_id = int(r.json()["id"])
+        r = self.client.post(
+            f"/api/v1/forgejo-users/{bob_fj_id}/cookie",
+            headers=bob_headers,
+            json={"cookie": "session=valid-session"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.client.post(
+            f"/api/v1/forgejo-users/{bob_fj_id}/check", headers=bob_headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
 
 
 class TestControlTokens(ControlTestBase):
@@ -915,6 +938,53 @@ class TestControlTokens(ControlTestBase):
 
         r = self.client.get("/api/v1/tokens/999999", headers=headers)
         self.assertEqual(r.status_code, 404)
+
+    def test_regular_user_can_create_action_tokens(self):
+        bob = self.make_fea_user("bob", "Password123!", role="user")
+        headers = self.jwt_headers(bob)
+
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=headers,
+            json={
+                "kind": "action",
+                "name": "bob-agent",
+                "forgejo_user_id": self.fj_user["id"],
+                "claims_yaml": DEFAULT_CLAIMS,
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        created = r.json()
+        self.assertTrue(created["token"].startswith(f"fea_act_{created['id']}_"))
+        self.assertEqual(created["owner_user_id"], bob["id"])
+        self.assertEqual(created["owner_username"], "bob")
+        self.assertEqual(created["forgejo_user_id"], self.fj_user["id"])
+
+        action_headers = {"Authorization": f"Bearer {created['token']}"}
+        self.assertEqual(
+            self.client.get("/api/v1/me", headers=action_headers).status_code, 200
+        )
+        r = self.client.get("/api/v1/tokens", headers=headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([t["id"] for t in r.json()["items"]], [created["id"]])
+
+        # Regular users still cannot create control tokens or edit claims.
+        r = self.client.post(
+            "/api/v1/tokens",
+            headers=headers,
+            json={
+                "kind": "control",
+                "name": "user-cannot-create-control",
+                "claims_yaml": DEFAULT_CLAIMS,
+            },
+        )
+        self.assertEqual(r.status_code, 403)
+        r = self.client.patch(
+            f"/api/v1/tokens/{created['id']}",
+            headers=headers,
+            json={"claims_yaml": DEFAULT_CLAIMS},
+        )
+        self.assertEqual(r.status_code, 403)
 
     def test_bare_resource_claims_are_rejected(self):
         admin = self.make_fea_user("ada", "AdminPass123!")

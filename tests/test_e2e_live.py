@@ -578,12 +578,13 @@ class TestLiveAuthAndSessions(LiveE2EBase):
 
                 for path in (
                     "/api/v1/fea-users",
-                    "/api/v1/forgejo-users",
                     "/api/v1/audit",
                 ):
                     r = ctx.fea.get(path, headers=user_headers)
                     self.assertEqual(r.status_code, 403, (path, r.text))
                     self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+                r = ctx.fea.get("/api/v1/forgejo-users", headers=user_headers)
+                self.assertEqual(r.status_code, 200, r.text)
 
                 foreign_token_id = int(ctx.tokens["control"]["id"])
                 r = ctx.fea.get(

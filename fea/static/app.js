@@ -290,7 +290,7 @@ function showAppView() {
   $("current-role").textContent = state.user.role;
   $("tab-fea-users-btn").hidden = !isAdmin();
   $("tab-audit-btn").hidden = !isAdmin();
-  $("add-forgejo-user-btn").hidden = !isAdmin();
+  $("add-forgejo-user-btn").hidden = false;
   if (isAdmin()) {
     $("tokens-title").textContent = "Токены действий";
     $("tokens-subtitle").textContent =
@@ -298,7 +298,7 @@ function showAppView() {
   } else {
     $("tokens-title").textContent = "Мои токены";
     $("tokens-subtitle").textContent =
-      "Вы видите только собственные токены. Изменять права и привязку к Forgejo может администратор; перевыпуск и отзыв доступны вам.";
+      "Вы видите только собственные токены. Можно добавлять пользователей Forgejo и выпускать для них action-токены; control-токены создаёт администратор.";
   }
   if (!isAdmin() && !["tokens"].includes(state.activeTab)) state.activeTab = "tokens";
   switchTab(state.activeTab, false);
@@ -466,15 +466,9 @@ function handleLoadError(err) {
 
 async function loadData() {
   if (!state.user) return;
-  if (isAdmin()) {
-    const [fj, tokens] = await Promise.all([api("/forgejo-users"), api("/tokens")]);
-    state.forgejoUsers = fj.items;
-    state.tokens = tokens.items;
-  } else {
-    const tokens = await api("/tokens");
-    state.forgejoUsers = [];
-    state.tokens = tokens.items;
-  }
+  const [fj, tokens] = await Promise.all([api("/forgejo-users"), api("/tokens")]);
+  state.forgejoUsers = fj.items;
+  state.tokens = tokens.items;
   renderTokens();
 }
 
@@ -498,10 +492,8 @@ function renderTokens() {
   holder.replaceChildren();
   const groups = new Map();
 
-  if (isAdmin()) {
-    for (const user of state.forgejoUsers) {
-      groups.set(`fj:${user.id}`, { user, tokens: [] });
-    }
+  for (const user of state.forgejoUsers) {
+    groups.set(`fj:${user.id}`, { user, tokens: [] });
   }
   const actionTokens = state.tokens.filter((token) => token.kind === "action");
   for (const token of actionTokens) {
@@ -553,7 +545,7 @@ function renderTokenGroup(key, group) {
   } else {
     const user = group.user;
     title.appendChild(make("h2", { text: user.username }));
-    if (isAdmin()) {
+    if (user.id !== null) {
       title.appendChild(make("span", { className: `status-pill ${user.status}`, text: userStatusLabel(user.status) }));
       if (user.updated_at) {
         title.appendChild(make("span", { className: "muted small", text: `сессия обновлена ${localDateTime(user.updated_at)}` }));
@@ -563,7 +555,7 @@ function renderTokenGroup(key, group) {
     }
     head.appendChild(title);
 
-    if (isAdmin() && user.id !== null) {
+    if (user.id !== null) {
       const actions = make("div", { className: "fj-actions" });
       const updateBtn = make("button", {
         className: "btn small ghost",
@@ -829,11 +821,18 @@ function populateForgejoSelect() {
   const select = $("token-forgejo-user");
   const editor = state.editor;
   select.replaceChildren();
-  const users = isAdmin()
-    ? state.forgejoUsers
-    : editor.token && editor.token.forgejo_user_id
-      ? [{ id: editor.token.forgejo_user_id, username: editor.token.forgejo_username || "Forgejo user" }]
-      : [];
+  const users = [...state.forgejoUsers];
+  if (
+    editor.forgejoUserId !== "" &&
+    editor.forgejoUserId !== null &&
+    editor.forgejoUserId !== undefined &&
+    !users.some((user) => Number(user.id) === Number(editor.forgejoUserId))
+  ) {
+    users.unshift({
+      id: editor.forgejoUserId,
+      username: editor.token?.forgejo_username || "Forgejo user",
+    });
+  }
   if (!users.length) {
     select.appendChild(make("option", { text: "Нет доступных пользователей Forgejo", attrs: { value: "" } }));
   } else {
@@ -848,7 +847,7 @@ function populateForgejoSelect() {
   if (editor.forgejoUserId !== "" && editor.forgejoUserId !== null && editor.forgejoUserId !== undefined) {
     select.value = String(editor.forgejoUserId);
   }
-  const disabled = !isAdmin() || (editor.mode === "edit" && editor.readOnlyClaims);
+  const disabled = editor.mode === "edit" && editor.readOnlyClaims;
   select.disabled = disabled;
   $("token-kind").disabled = !isAdmin() || editor.mode === "edit";
 }
@@ -876,7 +875,7 @@ function syncTokenKindVisibility() {
   const editor = state.editor;
   const isAction = editor.kind === "action";
   $("token-forgejo-field").hidden = !isAction;
-  $("token-forgejo-user").disabled = !isAction || !isAdmin() || editor.mode === "edit";
+  $("token-forgejo-user").disabled = !isAction || (editor.mode === "edit" && editor.readOnlyClaims);
   if (!isAction) {
     $("token-forgejo-user").value = "";
   }
@@ -1192,7 +1191,9 @@ async function submitToken(event) {
   updateSaveButton();
   try {
     if (editor.mode === "create") {
-      if (!isAdmin()) throw new ApiError("Только администратор может выпускать токены", 403, "PERMISSION_DENIED");
+      if (!isAdmin() && editor.kind === "control") {
+        throw new ApiError("Только администратор может выпускать control-токены", 403, "PERMISSION_DENIED");
+      }
       const body = {
         kind: editor.kind,
         name,
