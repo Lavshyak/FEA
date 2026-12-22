@@ -1,6 +1,8 @@
 # Инцидент: FEA action API отдаёт 404 «Upstream resource not found» для репозиториев организации
 
-- **Статус:** открыт, расследуется (2026-12-22).
+- **Статус:** открыт; **причина подтверждена** по логам FEA (2026-12-22
+  ~23:10 UTC): FEA запущена без Forgejo PAT (`token_configured=False`).
+  Ждём настройки `FEA_FORGEJO_TOKEN`/`forgejo_token` и прав команды `<BOTS_TEAM>`.
 - **Область:** живой стенд FEA v0.2.0 → Forgejo 17.0.4.
 - **Влияние:** агент с action-токеном не может читать и создавать ишуи ни в одном
   из репозиториев организации, хотя сам action-токен валиден и `/api/v1/me`
@@ -74,6 +76,10 @@
   `GET .../issues/2` → тот же `404`.
 - `GET <FEA_URL>/api/v1/orgs/<ORG>/projects` → `404 Project not found`
   (неясно, есть ли проекты в организации; для этого инцидента не ключевое).
+- Повторная проверка 2026-12-22 ~23:05 UTC новым action-токеном (TTL до
+  23:15 UTC): `GET /api/v1/me` → `200`; `GET .../repos/<ORG>/<REPO>/issues`
+  (`state=open&limit=5&type=issues`) для `<REPO_FRONTEND>`, `<REPO_BACKEND>`,
+  `<REPO_THINKING>` → те же `404 Upstream resource not found`.
 - Ошибка приходит от upstream Forgejo: `fea/forgejo/client.py`
   `_handle_response` превращает любой `404` апстрима в
   `not_found("Upstream resource not found")`, поэтому по ответу FEA нельзя
@@ -97,6 +103,42 @@
      `<BOT>` нет действующего PAT с доступом к API;
    - `<BOT>` фактически не добавлен в команду `<BOTS_TEAM>` (со слов
      пользователя — добавлен, но это стоит проверить в интерфейсе).
+
+## Подтверждённая причина (логи FEA, 2026-12-22 ~23:10 UTC)
+
+- При старте FEA пишет предупреждение:
+  `Forgejo API token is not configured (forgejo_token/FEA_FORGEJO_TOKEN);
+  private repositories and write operations will fail`.
+- В логе запроса к Forgejo: `GET <INTERNAL_FORGEJO_URL>/api/v1/repos/<ORG>/<REPO>/issues?...`
+  → `HTTP 404` с `token_configured=False`; тело ответа Forgejo —
+  `{"message":"The target couldn't be found. ...","errors":[]}` (анонимный
+  запрос к приватному репозиторию).
+- `GET /api/v1/me` FEA при этом отвечает `200` (в Forgejo не ходит).
+- Вывод: базовый URL (`<INTERNAL_FORGEJO_URL>`, `forgejo:3000` внутри
+  docker-сети) и маршрутизация верны; FEA просто не аутентифицируется в
+  Forgejo. Это объясняет 404 на всех репозиториях, включая
+  `<REPO_FRONTEND>`.
+- **Вторая, независимая причина для `<REPO_BACKEND>` и `<REPO_THINKING>`:**
+  после настройки токена они всё равно будут давать 404, пока не добавлены в
+  «Конкретные репозитории» команды `<BOTS_TEAM>` (сейчас там только
+  `<REPO_FRONTEND>`).
+
+### Как исправить на стенде
+
+1. В Forgejo выпустить PAT от `<BOT>` с правом на issues (например,
+   `write:issue`; при необходимости `read:issue`/`read:repository`) и сроком
+   действия.
+2. Прописать PAT в окружение контейнера FEA: `FEA_FORGEJO_TOKEN=<PAT>` в
+   `.env` рядом с `docker-compose.yml` (переменная подставляется в
+   `environment: FEA_FORGEJO_TOKEN: "${FEA_FORGEJO_TOKEN:-}"`), либо
+   `forgejo_token` в конфиге при запуске без Docker. Секрет не коммитить.
+3. Пересоздать контейнер (`docker compose up -d`), чтобы переменная
+   применилась; проверить, что предупреждение при старте исчезло, а в логе
+   ошибок апстрима `token_configured=True`.
+4. В Forgejo добавить `<REPO_BACKEND>`, `<REPO_THINKING>` (и при
+   необходимости `<REPO_IDEA>`) в доступ команды `<BOTS_TEAM>`.
+5. Перевыпустить action-токен (TTL ~10 минут) и повторить проверку issues на
+   всех трёх репозиториях.
 
 ## Ход расследования (2026-12-22)
 
