@@ -30,7 +30,7 @@ project.issue.remove: x
 class TestClaims(unittest.TestCase):
     def test_valid_canonical_sparse_yaml(self):
         claims = parse_claims(BASE)
-        self.assertEqual(claims.rights, {"issue.read": "r", "issue.create": "w", "issue.update": "rw"})
+        self.assertEqual(claims.rights, {"issue.read": "r", "issue.create": "w", "issue.update": "w"})
         canonical = claims.canonical_yaml()
         self.assertNotIn("project.issue.remove", canonical)
         self.assertIn("issue.read: r", canonical)
@@ -184,7 +184,7 @@ issue.update: rw
                 "issue.delete": "w",
                 "project.issue.add": "w",
                 "project.issue.move": "w",
-                "issue.update": "rw",
+                "issue.update": "w",
             },
         )
         canonical = claims.canonical_yaml()
@@ -194,7 +194,7 @@ issue.update: rw
         self.assertNotIn("project.issue.remove", canonical)
         self.assertIn("issue.comment.read: r", canonical)
         self.assertIn("issue.delete: w", canonical)
-        self.assertIn("issue.update: rw", canonical)
+        self.assertIn("issue.update: w", canonical)
         # Повторный разбор канонического YAML стабилен.
         again = parse_claims(canonical)
         self.assertEqual(again.rights, claims.rights)
@@ -202,7 +202,7 @@ issue.update: rw
     def test_action_kinds_and_has_semantics(self):
         self.assertEqual(ACTION_KINDS["issue.read"], "read")
         self.assertEqual(ACTION_KINDS["issue.create"], "write")
-        self.assertEqual(ACTION_KINDS["issue.update"], "readwrite")
+        self.assertEqual(ACTION_KINDS["issue.update"], "write")
         # Даже при ручном конструировании claims бессмысленные права не действуют.
         claims = Claims(
             expires_at=datetime.now(timezone.utc) + timedelta(days=1),
@@ -211,7 +211,7 @@ issue.update: rw
                 "issue.read": "w",
                 "issue.create": "r",
                 "issue.delete": "rw",
-                "issue.update": "r",
+                "issue.update": "rw",
             },
         )
         self.assertFalse(claims.has("issue.read", "read"))
@@ -220,8 +220,8 @@ issue.update: rw
         self.assertFalse(claims.has("issue.create", "write"))
         self.assertTrue(claims.has("issue.delete", "write"))
         self.assertFalse(claims.has("issue.delete", "read"))
-        self.assertTrue(claims.has("issue.update", "read"))
-        self.assertFalse(claims.has("issue.update", "write"))
+        self.assertTrue(claims.has("issue.update", "write"))
+        self.assertFalse(claims.has("issue.update", "read"))
         with self.assertRaises(ValueError):
             claims.has("issue.read", "execute")
 
@@ -233,7 +233,9 @@ issue.update: rw
         self.assertEqual(normalize_right_value("issue.create", "w"), "w")
         self.assertEqual(normalize_right_value("issue.create", "rw"), "w")
         self.assertIsNone(normalize_right_value("issue.create", "r"))
-        self.assertEqual(normalize_right_value("issue.update", "rw"), "rw")
+        self.assertEqual(normalize_right_value("issue.update", "w"), "w")
+        self.assertEqual(normalize_right_value("issue.update", "rw"), "w")
+        self.assertIsNone(normalize_right_value("issue.update", "r"))
         self.assertIsNone(normalize_right_value("issue.update", "x"))
 
 

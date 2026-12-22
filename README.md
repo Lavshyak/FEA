@@ -211,6 +211,7 @@ Web-UI не создаёт отдельного серверного проце�
 - [docs/screenshots/](docs/screenshots/) — скриншоты web-UI FEA.
 - [docs/architecture.md](docs/architecture.md) — архитектура, компоненты, поток запроса, деплой.
 - [docs/permissions.md](docs/permissions.md) — FEA-токены, права, бот-аккаунт, жизненный цикл.
+- [docs/claims.md](docs/claims.md) — подробный разбор каждого claim: значения `r`/`w`/`rw`/`x`, эндпоинты, ресурсы, примеры и FAQ.
 - [docs/status.md](docs/status.md) — что реализовано в v0.2, ограничения и план (v0.3).
 - [docs/api.md](docs/api.md) — API FEA, ошибки, эндпоинты, фильтрация ответов.
 - [docs/security.md](docs/security.md) — модель угроз, cookie/cross-origin защита, аудит, тесты.

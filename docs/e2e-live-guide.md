@@ -186,10 +186,10 @@ FEA-пользователи:
 | `emptyres` | 4 | все claims, но без `repos`/`projects` (всё запрещено) |
 | `otherrepo` | 5 | `Acme/secret`, `Acme/1` + действия |
 | `otherproj` | 6 | `Acme/app`, `Acme/2` + действия |
-| `r_issueupdate` | 7 | `Acme/app`, `issue.read: r`, `issue.update: r` |
+| `r_issueupdate` | 7 | `Acme/app`, `issue.read: r`, `issue.update: r` (нормализуется в отсутствие права) |
 | `w_issueupdate` | 8 | `Acme/app`, `issue.create: w`, `issue.update: w` |
 | `read_claim_w` | 9 | `Acme/app` без действий (проверка нормализации/отказа) |
-| `rw_readonly` | 10 | `Acme/app`, `issue.read: r`, `issue.create: w`, `issue.update: rw` |
+| `rw_readonly` | 10 | `Acme/app`, `issue.read: r`, `issue.create: w`, `issue.update: w` |
 | `control` | 11 | control-токен администратора (`fea_ctl_11_...`) |
 
 В БД могут быть и другие токены (созданные при ручных проверках, id ≥ 12);
@@ -355,7 +355,7 @@ projects:
   - Acme/1
 issue.read: r
 issue.create: w
-issue.update: rw
+issue.update: w
 issue.comment.read: r
 issue.comment.create: w
 issue.label.read: r

@@ -94,7 +94,7 @@
 |---|---|
 | `r` | только чтение |
 | `w` | только запись |
-| `rw` | чтение и запись |
+| `rw` | чтение и запись (для read-only/write-only нормализуется) |
 | `x` | явный запрет (эквивалент отсутствия claim) |
 
 Семантика значения зависит от действия:
@@ -102,14 +102,15 @@
 | Категория | Действия | Допустимые значения |
 |---|---|---|
 | read-only | `issue.read`, `issue.comment.read`, `issue.label.read`, `project.read`, `project.issue.list` | `r`, `x` |
-| write-only | `issue.create`, `issue.delete`, `issue.comment.create`, `issue.comment.update`, `issue.comment.delete`, `issue.label.write`, `project.issue.add`, `project.issue.remove`, `project.issue.move` | `w`, `x` |
-| read-write | `issue.update` | `r`, `w`, `rw`, `x` |
+| write-only | `issue.create`, `issue.update`, `issue.delete`, `issue.comment.create`, `issue.comment.update`, `issue.comment.delete`, `issue.label.write`, `project.issue.add`, `project.issue.remove`, `project.issue.move` | `w`, `x` |
 
 Нормализация при разборе: у read-only действий `rw` превращается в `r`, а
 `w` отбрасывается (не даёт прав); у write-only действий `rw` превращается в
 `w`, а `r` отбрасывается; `x` всегда отбрасывается. В web-UI у read-only
-claims показан только тумблер `r`, у write-only — только `w`, у
-`issue.update` — оба тумблера.
+claims показан только тумблер `r`, у write-only — только `w`.
+`issue.update` — write-only: `issue.update: r` не даёт права на изменение
+и отбрасывается, `issue.update: w` нормализуется в `w`; для чтения ишуя
+нужен отдельный `issue.read: r`.
 
 - Канонический вид — разрежённый YAML: claims без прав опускаются, `x` при
   сохранении нормализуется в отсутствие.
@@ -129,7 +130,7 @@ repos: ["Acme/app"]
 projects: ["Acme/1"]
 issue.read: r
 issue.create: w
-issue.update: rw
+issue.update: w
 project.issue.add: w
 ```
 
@@ -144,6 +145,8 @@ project.issue.add: w
   открытый вопрос: отдельное поле токена или будущий блок `scope:`.
 
 Подробности UI и синхронизации: [`vision.md`](vision.md), §3–4.
+Подробный разбор каждого claim (что разрешает, где проверяется, почему у
+`issue.update` только `w` и нет `r`): [`claims.md`](claims.md).
 
 ## Соответствие действий и Forgejo
 

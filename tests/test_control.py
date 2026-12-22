@@ -792,7 +792,7 @@ class TestControlTokens(ControlTestBase):
         self.assertEqual(claims["issue.comment.read"], "r")
         self.assertEqual(claims["issue.create"], "w")
         self.assertNotIn("issue.delete", claims)
-        self.assertEqual(claims["issue.update"], "rw")
+        self.assertEqual(claims["issue.update"], "w")
 
         # Create an action token; secret is shown once.
         r = self.client.post(
@@ -1377,7 +1377,7 @@ class TestWebUIAndOpenAPI(ControlTestBase):
         kinds = json.loads(kinds_match.group(1))
         self.assertEqual(kinds["issue.read"], "read")
         self.assertEqual(kinds["issue.create"], "write")
-        self.assertEqual(kinds["issue.update"], "readwrite")
+        self.assertEqual(kinds["issue.update"], "write")
         self.assertEqual(kinds["project.issue.list"], "read")
         self.assertEqual(list(kinds), list(ACTION_KINDS))
         self.assertIn("X-FEA-CSRF", self.client.get("/static/app.js").text)

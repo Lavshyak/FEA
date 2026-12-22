@@ -183,8 +183,8 @@ DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/labels/{label_id}
 `assigned_by`, `mentioned_by`, `type=issues|pulls`. Ответ:
 `{"items": [IssueDTO], "page": 1, "limit": 30}`.
 
-`PATCH .../issues/{index}` (`issue.update: rw`, а для поля `labels` —
-`issue.label.write` или `issue.update`) принимает `title`, `body`,
+`PATCH .../issues/{index}` (`issue.update: w`, а для поля `labels` —
+`issue.label.write`) принимает `title`, `body`,
 `state=open|closed`, `assignees`, `labels`, `milestone`, `due_date`,
 `unset_due_date`. Закрытие/переоткрытие — через `state`.
 

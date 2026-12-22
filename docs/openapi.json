@@ -4174,7 +4174,7 @@
           "issues"
         ],
         "summary": "Обновить ишуй",
-        "description": "Частично обновляет ишуй (`title`, `body`, `state`, `assignees`, `labels`, `milestone`, `due_date`, `unset_due_date`). Закрытие и переоткрытие — через `state`. Для `labels` дополнительно нужен claim `issue.label.write` (или `issue.update`), остальные поля — `issue.update`.",
+        "description": "Частично обновляет ишуй (`title`, `body`, `state`, `assignees`, `labels`, `milestone`, `due_date`, `unset_due_date`). Закрытие и переоткрытие — через `state`. Для `labels` нужен claim `issue.label.write`, остальные поля — `issue.update`.",
         "operationId": "update_issue_api_v1_repos__owner___repo__issues__index__patch",
         "parameters": [
           {

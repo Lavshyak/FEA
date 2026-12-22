@@ -13,7 +13,7 @@ projects:
 # Права: r — чтение, w — запись, rw — чтение+запись, x — запрет (опускается).
 issue.read: r
 issue.create: w
-issue.update: rw
+issue.update: w
 issue.delete: w
 issue.comment.read: r
 issue.comment.create: w

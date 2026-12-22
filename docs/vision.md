@@ -122,8 +122,10 @@
 Тумблеры и YAML синхронизированы в обе стороны.
 
 - Каждый claim — тумблеры доступных ему режимов: у read-only только `read`,
-  у write-only только `write`, у read-write оба; `read+write` = `rw`,
-  ни одного = права нет (claim отсутствует).
+  у write-only только `write`; ни одного = права нет (claim отсутствует).
+  Отдельного read-write claim (`issue.update` тоже write-only) нет:
+  для чтения и обновления ишуя используются `issue.read: r` и
+  `issue.update: w`.
 - Сводка: для выбранного claim — список токенов и владельцев, у которых он
   есть; помогает не выдать лишнего и увидеть переиспользование.
 - YAML-редактор: моноширинный, с подсветкой, номерами строк и inline-ошибками.
@@ -149,7 +151,7 @@ expiresAt: 2027-03-01T00:00:00Z
 forgejoAPIVersion: "17.0.4"
 issue.read: r
 issue.create: w
-issue.update: rw
+issue.update: w
 project.issue.add: w
 project.issue.remove: x
 ```
@@ -161,7 +163,7 @@ expiresAt: 2027-03-01T00:00:00Z
 forgejoAPIVersion: "17.0.4"
 issue.read: r
 issue.create: w
-issue.update: rw
+issue.update: w
 project.issue.add: w
 ```
 

@@ -35,13 +35,12 @@ _RIGHT_VALUES = {"r", "w", "rw", "x"}
 
 # Какие режимы поддерживает каждое действие:
 # - "read": только чтение (допустим лишь `r`);
-# - "write": только запись (допустим лишь `w`);
-# - "readwrite": чтение и запись (`r`, `w`, `rw`).
+# - "write": только запись (допустим лишь `w`).
 # Порядок ключей совпадает с KNOWN_ACTIONS и используется web-UI.
 ACTION_KINDS: dict[str, str] = {
     "issue.read": "read",
     "issue.create": "write",
-    "issue.update": "readwrite",
+    "issue.update": "write",
     "issue.delete": "write",
     "issue.comment.read": "read",
     "issue.comment.create": "write",
@@ -259,7 +258,6 @@ def normalize_right_value(action: str, value: str) -> str | None:
 
     - read-only действие: `r` и `rw` -> `r`; `w` не даёт прав -> `None`;
     - write-only действие: `w` и `rw` -> `w`; `r` не даёт прав -> `None`;
-    - read-write действие: `r`/`w`/`rw` как есть;
     - `x` всегда означает отсутствие права -> `None`.
 
     Такое отбрасывание не расширяет и не сужает фактически выдаваемые права
@@ -271,9 +269,7 @@ def normalize_right_value(action: str, value: str) -> str | None:
     kind = ACTION_KINDS[action]
     if kind == "read":
         return "r" if "r" in value else None
-    if kind == "write":
-        return "w" if "w" in value else None
-    return value
+    return "w" if "w" in value else None
 
 
 def _top_level_key_lines(yaml_text: str) -> dict[str, int]:

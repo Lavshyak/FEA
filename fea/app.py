@@ -1180,9 +1180,8 @@ def create_app(
         description=(
             "Частично обновляет ишуй (`title`, `body`, `state`, `assignees`, "
             "`labels`, `milestone`, `due_date`, `unset_due_date`). Закрытие и "
-            "переоткрытие — через `state`. Для `labels` дополнительно нужен "
-            "claim `issue.label.write` (или `issue.update`), остальные поля — "
-            "`issue.update`."
+            "переоткрытие — через `state`. Для `labels` нужен claim "
+            "`issue.label.write`, остальные поля — `issue.update`."
         ),
         response_model=IssueOut,
         responses=COMMON_ERROR_RESPONSES,

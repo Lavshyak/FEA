@@ -918,13 +918,13 @@ class TestLiveTokensAndClaims(LiveE2EBase):
         self.assertEqual(r.status_code, 200, r.text)
 
         # rw_readonly: issue.read normalized to r, issue.create to w,
-        # issue.update keeps rw.
+        # issue.update normalizes rw to w (write-only action).
         r = ctx.fea.get("/api/v1/me", headers=ctx.header("rw_readonly"))
         self.assertEqual(r.status_code, 200, r.text)
         claims = r.json()["claims"]
         self.assertEqual(claims["issue.read"], "r")
         self.assertEqual(claims["issue.create"], "w")
-        self.assertEqual(claims["issue.update"], "rw")
+        self.assertEqual(claims["issue.update"], "w")
         marker = ctx.unique("rw-readonly")
         r = ctx.fea.post(
             "/api/v1/repos/Acme/app/issues",
@@ -974,7 +974,7 @@ class TestLiveTokensAndClaims(LiveE2EBase):
         self.assertEqual(validated["claims"]["issue.comment.read"], "r")
         self.assertEqual(validated["claims"]["issue.create"], "w")
         self.assertNotIn("issue.delete", validated["claims"])
-        self.assertEqual(validated["claims"]["issue.update"], "rw")
+        self.assertEqual(validated["claims"]["issue.update"], "w")
 
         bad_claims = [
             "issue.read: r\n",

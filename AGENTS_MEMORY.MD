@@ -534,3 +534,18 @@ PY
 - Секреты/JWT/cookie/PAT не хардкодятся и не печатаются; очистка ишуев идёт
   через `fjadmin`, временные токены отзываются в `addCleanup`, временные
   FEA-пользователи отключаются.
+
+## Обновление 2026-12-22: `issue.update` — write-only
+
+- `issue.update` переведён из категории `readwrite` в `write-only`:
+  `ACTION_KINDS["issue.update"] = "write"`. Режим `r` у него ничего не
+  проверял и не давал прав; теперь `r` отбрасывается, `rw` нормализуется в
+  `w`. Для чтения ишуя нужен отдельный `issue.read: r`.
+- `normalize_right_value` больше не содержит ветки read-write; `ACTION_KINDS`
+  состоит только из `read`/`write`.
+- Обновлены `claims.example.yml`, `docs/permissions.md`, `docs/claims.md`,
+  `docs/vision.md`, `docs/api.md`, `docs/e2e-live-guide.md`, описание PATCH
+  ишуя в `fea/app.py` (для `labels` нужен именно `issue.label.write`, без
+  альтернативы `issue.update`), перегенерирован `docs/openapi.json`.
+- Тесты обновлены под `w`/нормализацию; `python3 -m unittest discover -s tests`
+  — 87 тестов, OK (13 skipped).
