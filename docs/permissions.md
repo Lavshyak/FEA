@@ -45,8 +45,8 @@
 ```yaml
 expiresAt: 2027-03-01T00:00:00Z
 forgejoAPIVersion: "17.0.4"
-repos: ["HistoryGraphOrganization/history-graph-frontend"]
-projects: ["HistoryGraphOrganization/1"]
+repos: ["Acme/app"]
+projects: ["Acme/1"]
 issue.read: r
 issue.create: w
 project.issue.add: w

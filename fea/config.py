@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -8,7 +9,20 @@ from typing import Any
 
 import yaml
 
+logger = logging.getLogger("fea")
+
 _ROOT_PATH_RE = re.compile(r"^/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*$")
+
+
+def normalize_forgejo_base_url(value: str) -> str:
+    """Validate and normalize the Forgejo base URL (without /api/v1)."""
+    raw = (value or "").strip().rstrip("/")
+    if not (raw.startswith("http://") or raw.startswith("https://")):
+        raise ValueError("forgejo_base_url must start with http:// or https://")
+    # Accept a mistakenly copied API URL such as https://host/forgejo/api/v1.
+    if raw.endswith("/api/v1"):
+        raw = raw[: -len("/api/v1")].rstrip("/")
+    return raw
 
 
 def normalize_root_path(value: str | None) -> str:
@@ -51,6 +65,10 @@ class Settings:
     jwt_secret: str | None = None
     cookie_secure: bool = False
     primary_admin_username: str = "admin"
+
+    def __post_init__(self) -> None:
+        if self.forgejo_base_url:
+            self.forgejo_base_url = normalize_forgejo_base_url(self.forgejo_base_url)
 
     @property
     def listen_host(self) -> str:
@@ -171,10 +189,13 @@ def load_settings(config_file: str | None = None) -> Settings:
         if value is not None and value != "":
             setattr(settings, field_name, _coerce(value, typ))
 
-    # Normalize base URL: no trailing slash, only http/https.
-    base = settings.forgejo_base_url.rstrip("/")
-    if not (base.startswith("http://") or base.startswith("https://")):
-        raise ValueError("forgejo_base_url must start with http:// or https://")
+    # Normalize base URL: no trailing slash, only http/https, strip /api/v1.
+    raw_base = (settings.forgejo_base_url or "").strip()
+    base = normalize_forgejo_base_url(raw_base)
+    if raw_base.rstrip("/").lower().endswith("/api/v1"):
+        logger.warning(
+            "forgejo_base_url ends with /api/v1; using base URL without /api/v1"
+        )
     settings.forgejo_base_url = base
     if settings.forgejo_mode not in {"api", "web", "hybrid"}:
         raise ValueError("forgejo_mode must be api, web or hybrid")

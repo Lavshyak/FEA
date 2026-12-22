@@ -148,9 +148,9 @@ Forgejo `GET /user/settings` (разбор логина из `input name="name"`
 {"cookie": "Cookie: session=3f9a2c7d1e8b4a60"}
 ```
 
-Для живого стенда значение `session` берётся из cookie-jar
-`/tmp/opencode/fj-live/feabot.cookies` (или `fjadmin.cookies`), например:
-`awk -F'\t' '$6=="session" {print "session="$7}' /tmp/opencode/fj-live/feabot.cookies`.
+Для живого стенда значение `session` берётся из cookie-файла
+браузера/стенда (cookie-jar в репозиторий не входит), например:
+`awk -F'\t' '$6=="session" {print "session="$7}' cookies.txt`.
 
 ### Ишуи
 
@@ -271,12 +271,12 @@ POST   /api/v1/users/{username}/projects/{project_id}/issues/{issue_index}/move
 Добавление ишуя в проект:
 
 ```http
-POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues
+POST /api/v1/orgs/Acme/projects/1/issues
 ```
 
 ```json
 {
-  "repo": "history-graph-frontend",
+  "repo": "app",
   "issue_index": 4,
   "column_id": 2
 }
@@ -295,10 +295,10 @@ POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues
   "project_id": 1,
   "column_id": 1,
   "column_title": "Backlog",
-  "repo": "HistoryGraphOrganization/history-graph-frontend",
+  "repo": "Acme/app",
   "issue_index": 4,
   "title": "Заголовок",
-  "url": "/HistoryGraphOrganization/history-graph-frontend/issues/4"
+  "url": "/Acme/app/issues/4"
 }
 ```
 
@@ -307,8 +307,8 @@ POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues
 Перемещение между колонками (`project.issue.move: w`):
 
 ```json
-POST /api/v1/orgs/HistoryGraphOrganization/projects/1/issues/4/move
-{"repo": "history-graph-frontend", "column_id": 2, "sorting": 0}
+POST /api/v1/orgs/Acme/projects/1/issues/4/move
+{"repo": "app", "column_id": 2, "sorting": 0}
 ```
 
 Если ишуй уже в проекте, повторное добавление — no-op без лишнего web-запроса.

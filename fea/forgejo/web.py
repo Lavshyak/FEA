@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from html.parser import HTMLParser
 from http.cookies import CookieError, SimpleCookie
 from typing import Any
@@ -18,6 +19,8 @@ from ..errors import (
     upstream_error,
     upstream_unavailable,
 )
+
+logger = logging.getLogger("fea")
 
 
 class CookieValidationError(Exception):
@@ -220,6 +223,14 @@ class WebSessionManager:
             raise upstream_unavailable("Upstream Forgejo is unavailable") from exc
 
         status = response.status_code
+        if status >= 400:
+            logger.warning(
+                "Forgejo web %s %s -> HTTP %d (user_id=%s)",
+                method,
+                str(response.request.url),
+                status,
+                forgejo_user_id,
+            )
         if status in {401, 403}:
             self.mark_expired(forgejo_user_id)
             raise session_expired("Upstream Forgejo session expired or forbidden")

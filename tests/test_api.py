@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 from fastapi.testclient import TestClient
 
 from fea.app import create_app
 from fea.claims import parse_claims
-from fea.config import Settings
+from fea.config import Settings, load_settings, normalize_forgejo_base_url
 from fea.crypto import build_token, encrypt_json, generate_secret, hash_secret
 from fea.db import Database, iso
+from fea.errors import FEAError
+from fea.forgejo.client import ForgejoAPIClient
 from fea.forgejo.web import CookieValidationError, verify_cookie
 from fea.passwords import hash_password
 from tests.mock_forgejo import MockForgejo, start_mock_forgejo
@@ -232,6 +236,91 @@ class TestAuthAndService(FEATestBase):
         self.assertIsNone(paths["/api/v1/healthz"]["get"].get("security"))
 
 
+class TestForgejoBaseUrlAndDiagnostics(unittest.TestCase):
+    def test_normalize_forgejo_base_url_strips_api_v1_and_slash(self):
+        cases = {
+            "https://host/dev/forgejo/": "https://host/dev/forgejo",
+            " https://host/dev/forgejo/api/v1/ ": "https://host/dev/forgejo",
+            "https://host/forgejo/api/v1": "https://host/forgejo",
+            "http://127.0.0.1:3000": "http://127.0.0.1:3000",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(normalize_forgejo_base_url(raw), expected)
+                self.assertEqual(
+                    Settings(forgejo_base_url=raw).forgejo_base_url, expected
+                )
+        with self.assertRaises(ValueError):
+            normalize_forgejo_base_url("ftp://example.invalid")
+
+    def test_load_settings_strips_api_v1_suffix_and_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.yml"
+            path.write_text("forgejo_mode: api\n", encoding="utf-8")
+            env = {
+                "FEA_FORGEJO_BASE_URL": "https://host/dev/forgejo/api/v1/",
+            }
+            with patch.dict(os.environ, env, clear=False):
+                with self.assertLogs("fea", level="WARNING") as logs:
+                    settings = load_settings(str(path))
+            self.assertEqual(
+                settings.forgejo_base_url, "https://host/dev/forgejo"
+            )
+            self.assertIn("/api/v1", "\n".join(logs.output))
+
+    def test_api_client_preserves_base_url_subpath(self):
+        seen: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(str(request.url))
+            return httpx.Response(200, json=[])
+
+        settings = Settings(
+            forgejo_base_url="https://host/dev/forgejo",
+            forgejo_token="token",
+            forgejo_mode="api",
+        )
+        client = ForgejoAPIClient(settings, transport=httpx.MockTransport(handler))
+        try:
+            client.list_issues("Acme", "app")
+        finally:
+            client.close()
+        self.assertEqual(
+            seen,
+            ["https://host/dev/forgejo/api/v1/repos/Acme/app/issues"],
+        )
+
+    def test_api_client_404_logs_upstream_details_and_returns_generic_error(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                404,
+                json={"message": "repo not found"},
+                headers={"content-type": "application/json"},
+            )
+
+        settings = Settings(
+            forgejo_base_url="https://host/dev/forgejo",
+            forgejo_token=None,
+            forgejo_mode="api",
+        )
+        client = ForgejoAPIClient(settings, transport=httpx.MockTransport(handler))
+        try:
+            with self.assertLogs("fea", level="WARNING") as logs:
+                with self.assertRaises(FEAError) as ctx:
+                    client.list_issues("Acme", "app")
+        finally:
+            client.close()
+        self.assertEqual(ctx.exception.code, "NOT_FOUND")
+        self.assertEqual(ctx.exception.message, "Upstream resource not found")
+        text = "\n".join(logs.output)
+        self.assertIn(
+            "GET https://host/dev/forgejo/api/v1/repos/Acme/app/issues -> HTTP 404",
+            text,
+        )
+        self.assertIn("token_configured=False", text)
+        self.assertIn("repo not found", text)
+
+
 class TestIssues(FEATestBase):
     def test_issue_crud_and_dto_allowlist(self):
         r = self.client.post(
@@ -298,6 +387,25 @@ class TestIssues(FEATestBase):
         r = self.client.get("/api/v1/repos/Acme/app/issues/1", headers=self.auth)
         self.assertEqual(r.status_code, 404)
         self.assertEqual(r.json()["error"]["code"], "NOT_FOUND")
+
+    def test_upstream_404_returns_generic_error_and_logs_url(self):
+        self.mock.repos.pop(("Acme", "app"))
+        with self.assertLogs("fea", level="WARNING") as logs:
+            r = self.client.get("/api/v1/repos/Acme/app/issues", headers=self.auth)
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(
+            r.json(),
+            {
+                "error": {
+                    "code": "NOT_FOUND",
+                    "message": "Upstream resource not found",
+                }
+            },
+        )
+        self.assertIn(
+            "/api/v1/repos/Acme/app/issues",
+            "\n".join(logs.output),
+        )
 
     def test_issue_validation(self):
         r = self.client.post(

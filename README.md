@@ -128,6 +128,10 @@ docker compose logs -f fea   # временный пароль admin печат�
   Caddy/nginx). Изменить: `FEA_BIND_ADDR=0.0.0.0 FEA_PORT=8088`.
 - `FEA_FORGEJO_BASE_URL` по умолчанию — `http://host.docker.internal:3000`
   (Forgejo на хосте); если Forgejo в Docker-сети, укажите его имя/адрес.
+  Это базовый URL Forgejo **без** `/api/v1` (суффикс `/api/v1` отбрасывается
+  с предупреждением); префикс развёртывания сохраняется, например
+  `https://host/dev/forgejo`. При ошибках апстрима FEA пишет в лог URL,
+  статус и `token_configured` (без секрета PAT).
 - Корневой URL-префикс: `FEA_ROOT_PATH=/fea` (по умолчанию пусто — корень
   домена). Работает и для web-UI/OpenAPI, и для action/control API; в Caddy
   то же значение маршрутизирует только `/fea` (см. `Caddyfile`).
@@ -280,7 +284,7 @@ python3 -m unittest discover -s tests -v
 поднятых Forgejo 17.0.4 и FEA:
 
 ```bash
-FEA_E2E_ENV_FILE=/tmp/opencode/fea-live/e2e.env \
+FEA_E2E_ENV_FILE=/path/to/e2e.env \
   python3 -m unittest discover -s tests -v
 ```
 

@@ -2,7 +2,7 @@ listen_addr: 127.0.0.1:8088
 root_path: ""                 # публичный URL-префикс, например /fea (пусто — корень)
 db_path: ./fea.db
 
-forgejo_base_url: http://127.0.0.1:3000
+forgejo_base_url: http://127.0.0.1:3000   # без /api/v1; можно с префиксом: https://host/forgejo
 forgejo_token: "<PAT бот-аккаунта Forgejo>"
 forgejo_version: "17.0.4"
 forgejo_mode: hybrid          # api | web | hybrid

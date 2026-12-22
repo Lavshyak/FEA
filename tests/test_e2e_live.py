@@ -1438,8 +1438,8 @@ class TestLiveIssues(LiveE2EBase):
         r = ctx.fea.get("/api/v1/repos/Acme/app/issues/0", headers=full)
         self.assertEqual(r.status_code, 400)
 
-        # Live Forgejo: feabot is not admin, so DELETE via FEA is denied upstream;
-        # cleanup uses fjadmin and then the issue is gone.
+        # Live Forgejo: the test bot is not admin, so DELETE via FEA is denied upstream;
+        # cleanup uses the admin cookie and then the issue is gone.
         r = ctx.fea.delete(
             f"/api/v1/repos/Acme/app/issues/{index}", headers=full
         )

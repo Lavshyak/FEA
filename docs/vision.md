@@ -75,7 +75,7 @@
 Список сгруппирован по **пользователям Forgejo**; внутри — их action-токены.
 
 ```text
-Пользователь Forgejo: bot-history-graph        [cookie: активна до …]
+Пользователь Forgejo: bot-example        [cookie: активна до …]
   FEA-токен «agent-issues»   до 2027-03-01 (осталось 71 день)
     [issue.read] [issue.create] [project.issue.add]   [изменить] [перевыпустить]
   FEA-токен «agent-ci»       до 2026-12-31 (осталось 11 дней)
@@ -105,7 +105,7 @@
   другими cookie, например `lang`). Конкретный пример:
   `session=3f9a2c7d1e8b4a60` или `Cookie: session=3f9a2c7d1e8b4a60`
   (подставьте значение из DevTools → Application → Cookies → Forgejo →
-  `session`; на живом стенде — из `feabot.cookies`/`fjadmin.cookies`).
+  `session`; на живом стенде — из cookie-файла соответствующего пользователя).
 - Для `user` экран показывает список пользователей Forgejo (с кнопками
   добавления, обновления cookie и выпуска action-токена) и только его
   собственные токены; чужие токены скрыты, control-токены создаёт только

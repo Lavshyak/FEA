@@ -1,5 +1,9 @@
 # Находки и исправления
 
+> Открытый инцидент по живому стенду:
+> [`incidents/2026-12-22-action-api-upstream-404.md`](incidents/2026-12-22-action-api-upstream-404.md)
+> (FEA action API → 404 `Upstream resource not found` для репозиториев организации).
+
 Журнал найденных проблем. Все находки ниже закрыты в коде и покрыты
 регрессионными тестами; неочевидные детали реализации также зафиксированы в
 [`../AGENTS_MEMORY.MD`](../AGENTS_MEMORY.MD).
@@ -111,3 +115,24 @@
   Защита повторена в сервисах, адаптерах и CLI. `GET
   /api/v1/forgejo-users` остаётся доступен во всех режимах.
 - **Тесты:** `tests/test_modes.py`.
+
+## 10. Диагностика 404 апстрима и нормализация `forgejo_base_url`
+
+- **Статус:** исправлено 2026-12-22 (помогает расследовать открытый инцидент
+  [`incidents/2026-12-22-action-api-upstream-404.md`](incidents/2026-12-22-action-api-upstream-404.md)).
+- **Проблема:** `_handle_response` превращал любой `404` Forgejo в
+  `not_found("Upstream resource not found")` без записи URL/статуса в лог;
+  по ответу нельзя было отличить неверный `forgejo_base_url`, отсутствующий
+  `forgejo_token` (Forgejo отдаёт `404` на приватный репозиторий без
+  аутентификации) и отсутствие прав у бота. Кроме того, скопированный
+  `forgejo_base_url` с суффиксом `/api/v1` давал запросы
+  `.../api/v1/api/v1/...` → `404`.
+- **Исправление:** `forgejo_base_url` нормализуется (убираются хвостовой `/` и
+  суффикс `/api/v1` с предупреждением в лог); `ForgejoAPIClient` и
+  `WebSessionManager` логируют метод, URL, статус, `token_configured`
+  (только для API) и фрагмент тела ошибки апстрима, наружу по-прежнему
+  отдаётся общий `Upstream resource not found`; при пустом `forgejo_token`
+  пишется предупреждение при старте. Подпуть в `forgejo_base_url` httpx
+  сохраняет (проверено тестом).
+- **Тесты:** `TestForgejoBaseUrlAndDiagnostics`,
+  `test_upstream_404_returns_generic_error_and_logs_url`.

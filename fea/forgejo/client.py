@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any
 from urllib.parse import quote
@@ -17,6 +18,8 @@ from ..errors import (
     upstream_error,
     upstream_unavailable,
 )
+
+logger = logging.getLogger("fea")
 
 
 def seg(value: str | int) -> str:
@@ -38,6 +41,17 @@ class ForgejoAPIClient:
         }
         if settings.forgejo_token:
             headers["Authorization"] = f"token {settings.forgejo_token}"
+        else:
+            logger.warning(
+                "Forgejo API token is not configured (forgejo_token/FEA_FORGEJO_TOKEN); "
+                "private repositories and write operations will fail"
+            )
+        logger.info(
+            "Forgejo API client configured: base_url=%s mode=%s token_configured=%s",
+            self.base_url,
+            settings.forgejo_mode,
+            bool(settings.forgejo_token),
+        )
         self._client = httpx.Client(
             base_url=self.base_url,
             headers=headers,
@@ -78,7 +92,9 @@ class ForgejoAPIClient:
                             raise upstream_error("Upstream response is too large")
                         chunks.append(chunk)
                     status = response.status_code
+                    content_type = response.headers.get("content-type", "")
                     content = b"".join(chunks)
+                    request_url = str(response.request.url)
             except FEAError:
                 raise
             except httpx.TimeoutException as exc:
@@ -86,24 +102,71 @@ class ForgejoAPIClient:
                 if attempt + 1 < attempts:
                     time.sleep(0.05)
                     continue
+                logger.warning(
+                    "Forgejo API request failed: %s %s%s (%s)",
+                    method,
+                    self.base_url,
+                    path,
+                    type(exc).__name__,
+                )
                 raise upstream_unavailable("Upstream Forgejo timed out") from exc
             except httpx.TransportError as exc:
                 last_exc = exc
                 if attempt + 1 < attempts:
                     time.sleep(0.05)
                     continue
+                logger.warning(
+                    "Forgejo API request failed: %s %s%s (%s)",
+                    method,
+                    self.base_url,
+                    path,
+                    type(exc).__name__,
+                )
                 raise upstream_unavailable("Upstream Forgejo is unavailable") from exc
 
             if status >= 500 and method == "GET" and attempt + 1 < attempts:
                 time.sleep(0.05)
                 continue
 
-            return self._handle_response(status, content)
+            return self._handle_response(
+                status,
+                content,
+                method=method,
+                request_url=request_url,
+                content_type=content_type,
+            )
 
         raise upstream_unavailable("Upstream Forgejo is unavailable") from last_exc
 
-    @staticmethod
-    def _handle_response(status: int, content: bytes) -> Any:
+    def _log_upstream_error(
+        self,
+        method: str,
+        request_url: str,
+        status: int,
+        content: bytes,
+        content_type: str,
+    ) -> None:
+        snippet = content[:300].decode("utf-8", errors="replace").strip()
+        snippet = " ".join(snippet.split())
+        logger.warning(
+            "Forgejo API %s %s -> HTTP %d (token_configured=%s, content-type=%s, body=%r)",
+            method,
+            request_url,
+            status,
+            bool(self.settings.forgejo_token),
+            content_type,
+            snippet,
+        )
+
+    def _handle_response(
+        self,
+        status: int,
+        content: bytes,
+        *,
+        method: str,
+        request_url: str,
+        content_type: str = "",
+    ) -> Any:
         if status == 204 or not content:
             if 200 <= status < 300:
                 return None
@@ -114,6 +177,9 @@ class ForgejoAPIClient:
                 return json.loads(content.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise upstream_error("Upstream returned invalid JSON") from exc
+        self._log_upstream_error(
+            method, request_url, status, content, content_type
+        )
         if status == 404:
             raise not_found("Upstream resource not found")
         if status == 403:
