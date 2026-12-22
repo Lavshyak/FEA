@@ -10,7 +10,9 @@ projects:
   - Acme/1
   - Acme/Board
 
-# Права: r — чтение, w — запись, rw — чтение+запись, x — запрет (опускается).
+# Права: для read-only действий канонически r, для write-only — w.
+# Входные rw и x нормализуются при сохранении (rw — по категории действия,
+# x — в отсутствие claim).
 issue.read: r
 issue.create: w
 issue.update: w

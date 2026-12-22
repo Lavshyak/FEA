@@ -4,7 +4,7 @@
 весь модуль пропускается (skip), поэтому обычный `unittest discover` остаётся
 юнит/mock-прогоном. Секреты берутся из env/файлов стенда и не печатаются.
 
-См. docs/tasks/e2e-live-tests.md и docs/e2e-live-guide.md.
+См. README.md (раздел «Статус», подраздел «Live E2E-тесты»).
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ ISOLATED_ENABLED = (
 
 SKIP_LIVE_REASON = (
     "live E2E requires FEA_BASE_URL or FEA_E2E_ENV_FILE "
-    "(see docs/tasks/e2e-live-tests.md)"
+    "(see README.md, section 'Live E2E-тесты')"
 )
 SKIP_ISOLATED_REASON = (
     "isolated E2E requires live env with FEA_CONFIG/FEA_TOKENS_FILE "

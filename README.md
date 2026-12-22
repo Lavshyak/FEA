@@ -120,9 +120,10 @@ docker compose logs -f fea   # временный пароль admin печат�
 
 - Образ: `Dockerfile` (Python 3.12 slim, непривилегированный пользователь `fea`,
   healthcheck на `/api/v1/healthz`).
-- Данные (`fea.db`) и ключ шифрования (`cookie.key`) лежат в volume `fea-data`
-  (`/data`). Если `FEA_ENCRYPTION_KEY` не задан, ключ генерируется один раз
-  при первом старте.
+- Данные (`fea.db`) и ключ шифрования (`cookie.key`) лежат в `/data`
+  (в `docker-compose.caddy.yml` — в volume `fea-data`; в `docker-compose.yml`
+  можно раскомментировать отдельный volume `fea-data`). Если `FEA_ENCRYPTION_KEY`
+  не задан, ключ генерируется один раз при первом старте.
 - По умолчанию порт публикуется только на `127.0.0.1:8088` (для reverse proxy
   Caddy/nginx). Изменить: `FEA_BIND_ADDR=0.0.0.0 FEA_PORT=8088`.
 - `FEA_FORGEJO_BASE_URL` по умолчанию — `http://host.docker.internal:3000`
@@ -180,8 +181,7 @@ OpenAPI: сгенерированная схема сохранена в реп�
 web-UI). Схема содержит auth/control API, action API, проекты организации и
 пользователя, схемы запросов/ответов, единый формат ошибок и security-схемы
 `ActionToken`, `ControlToken`, `FeaJWT`, `CookieSession`. Полный список ручек и
-DTO — в `docs/api.md`, чек-лист реализованного и запланированного — в
-`docs/status.md`.
+DTO — в `docs/api.md`, статус и ограничения — ниже.
 
 Проекты уровня пользователя доступны по `/api/v1/users/{username}/projects...`
 (через браузерные маршруты Forgejo `/{username}/-/projects`), org-эндпоинты
@@ -212,38 +212,35 @@ Web-UI не создаёт отдельного серверного проце�
 - [docs/architecture.md](docs/architecture.md) — архитектура, компоненты, поток запроса, деплой.
 - [docs/permissions.md](docs/permissions.md) — FEA-токены, права, бот-аккаунт, жизненный цикл.
 - [docs/claims.md](docs/claims.md) — подробный разбор каждого claim: значения `r`/`w`/`rw`/`x`, эндпоинты, ресурсы, примеры и FAQ.
-- [docs/status.md](docs/status.md) — что реализовано в v0.2, ограничения и план (v0.3).
 - [docs/api.md](docs/api.md) — API FEA, ошибки, эндпоинты, фильтрация ответов.
 - [docs/security.md](docs/security.md) — модель угроз, cookie/cross-origin защита, аудит, тесты.
 - [docs/forgejo-notes.md](docs/forgejo-notes.md) — ограничения Forgejo и статус Project API.
 - [docs/forgejo-browser-api.md](docs/forgejo-browser-api.md) — полный каталог браузерных маршрутов Forgejo 17.0.4 (CSV/JSON), механика web-запросов и gap-анализ.
 - [docs/decisions.md](docs/decisions.md) — принятые архитектурные решения.
-- [docs/roadmap.md](docs/roadmap.md) — рамки первой версии и дальнейшие шаги.
-- [forgejo_extended_api.txt](forgejo_extended_api.txt) — исходная краткая формулировка.
+- [docs/findings.md](docs/findings.md) — журнал найденных и исправленных проблем.
 
 ## Статус
 
-Подробный список реализованного и запланированного: [docs/status.md](docs/status.md).
-
-Реализовано в v0.2:
+Текущая версия: **v0.2**. Реализовано:
 
 - action/control-токены `fea_act_*`/`fea_ctl_*` (SHA-256 секрета, срок,
-  отзыв, перевыпуск, rate limit) и разделение плоскостей;
+  отзыв, перевыпуск, безвозвратное удаление, rate limit) и разделение
+  плоскостей action/control API;
 - FEA-пользователи (`feaUser`): argon2id-пароли, роли `admin`/`user`,
   первичный администратор с одноразовым временным паролем, JWT + HttpOnly
-  cookie `fea_session`, серверный реестр сессий с ротацией/отзывом (refresh,
-  logout, смена пароля/роли, disable), CSRF `X-FEA-CSRF`, смена/сброс пароля,
-  rate limit входа и control API;
+  cookie `fea_session`, серверный реестр сессий `fea_sessions`
+  (ротация/отзыв при refresh, logout, смене пароля/роли, disable), CSRF
+  `X-FEA-CSRF`, rate limit входа и control API;
 - web-UI без сборщика: главный экран пользователей Forgejo с action-токенами,
-  добавление/обновление cookie, редактор токена с тумблерами `r`/`w`, сводкой
-  выдачи прав и YAML-редактором с двусторонней синхронизацией, пользователи
-  FEA, аудит;
+  добавление/обновление cookie, редактор токена с тумблерами `r`/`w`,
+  сводкой выдачи прав и YAML-редактором с двусторонней синхронизацией,
+  пользователи FEA, аудит; скриншоты — в [`docs/screenshots/`](docs/screenshots/);
 - control API: FEA-пользователи, пользователи Forgejo, токены, валидация YAML
   claims, аудит;
-- claims YAML с валидацией (`.NET`-даты, `r`/`w`/`rw`/`x`, запрет
-  неизвестных claims/дубликатов/якорей/алиасов; `repos`/`projects` — явные
-  allowlist'ы, пустой список запрещает все ресурсы, шаблоны без `/`
-  отклоняются);
+- claims YAML с валидацией (`.NET`-даты, `r`/`w`/`rw`/`x`, нормализация по
+  категориям действий read-only/write-only, запрет неизвестных claims,
+  дубликатов, якорей/алиасов; `repos`/`projects` — явные allowlist'ы с
+  обязательным `owner/` в шаблоне; пустой список запрещает все ресурсы);
 - Forgejo API-адаптер (ишуи, комментарии, лейблы) и web-адаптер для проектов
   уровня организации и уровня пользователя Forgejo 17.0.4; режимы
   `forgejo_mode` (`api`/`web`/`hybrid`); карточки проектов фильтруются по
@@ -255,12 +252,39 @@ Web-UI не создаёт отдельного серверного проце�
 - CLI: `keygen`, `serve`, `openapi`, `fj-user ...`, `fea-user ...`,
   `token ...`, `audit list`.
 
-Не реализовано в v0.2 (следующие шаги): несколько upstream-аккаунтов,
-официальный Project API (после обновления Forgejo), метрики, idempotency key,
-PostgreSQL.
+Ограничения v0.2:
+
+- rate limit хранится в памяти процесса и считается по `request.client.host`;
+  доверенных reverse-proxy и `X-Forwarded-For` нет;
+- отдельного idempotency-key для POST нет (идемпотентны проектные
+  добавление/удаление, отзыв токена и logout);
+- HTML-доска Forgejo парсится ограниченным набором правил под 17.0.4;
+- web-UI статический, без сборщика и отдельного сервера;
+- JWT/cookie, выданные до появления `fea_sessions`, отклоняются — нужен
+  повторный вход.
+
+Не реализовано (следующие шаги): несколько upstream-аккаунтов, официальный
+Project API (после обновления Forgejo), метрики/расширенный healthcheck,
+idempotency-key, конфигурация доверенных reverse-proxy, поддержка Gitea,
+упаковка в один Go-бинарник, PostgreSQL.
 
 Тесты (mock Forgejo + FastAPI TestClient):
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+### Live E2E-тесты
+
+`tests/test_e2e_live.py` пропускаются без стенда. Полный прогон против
+поднятых Forgejo 17.0.4 и FEA:
+
+```bash
+FEA_E2E_ENV_FILE=/tmp/opencode/fea-live/e2e.env \
+  python3 -m unittest discover -s tests -v
+```
+
+Без `FEA_E2E_ENV_FILE` можно экспортировать переменные из `e2e.env`; без
+`FEA_BASE_URL` live-классы пропускаются. Изолированные проверки rate limit и
+`forgejo_mode` по умолчанию запускаются при наличии `FEA_CONFIG` и
+`FEA_TOKENS_FILE` (отключаются `FEA_E2E_ISOLATED=0`).

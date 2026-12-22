@@ -2,10 +2,11 @@
 
 Документ объясняет простыми словами, что означает каждый claim (право) в
 токене FEA: что он разрешает, на каких эндпоинтах проверяется, какие значения
-`r` / `w` / `rw` / `x` допустимы и какие ресурсы (`repos` / `projects`) нужны.
-Сводные правила и жизненный цикл токенов — в
-[`permissions.md`](permissions.md), формат UI и YAML — в
-[`vision.md`](vision.md).
+`r` / `w` / `rw` / `x` допустимы на входе и какие ресурсы (`repos` / `projects`)
+нужны. В каноническом YAML остаются только `r` (read-only) или `w`
+(write-only); `rw` и `x` нормализуются при сохранении. Сводные правила и
+жизненный цикл токенов — в [`permissions.md`](permissions.md), формат UI и
+YAML — в [`vision.md`](vision.md).
 
 ## 1. Как читать claim
 
@@ -64,7 +65,7 @@ project.issue.add: w
 |---|---|---|---|---|
 | `issue.read` | read | `r` | список ишуев, чтение ишуя; запасной вариант для списка комментариев и списка лейблов | `repos` |
 | `issue.create` | write | `w` | создание ишуя | `repos` |
-| `issue.update` | write | `w` | изменение полей ишуя (`title`, `body`, `state`, ...); также заменяет `issue.label.write` на эндпоинтах лейблов | `repos` |
+| `issue.update` | write | `w` | изменение полей ишуя (`title`, `body`, `state`, ...); на `PUT`/`POST`/`DELETE` эндпоинтах лейблов заменяет `issue.label.write` | `repos` |
 | `issue.delete` | write | `w` | удаление ишуя | `repos` |
 | `issue.comment.read` | read | `r` | список комментариев ишуя | `repos` |
 | `issue.comment.create` | write | `w` | создание комментария | `repos` |

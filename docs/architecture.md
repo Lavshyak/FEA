@@ -13,8 +13,8 @@
   работает через `/api/v1`, публикует OpenAPI.
 - **Модуль FEA-пользователей** — JWT-аутентификация, роли `admin`/`user`,
   первичный администратор, регистрация администратором.
-- **Хранилище FEA** — SQLite/PostgreSQL: FEA-пользователи, пользователи
-  Forgejo, токены, аудит.
+- **Хранилище FEA** — SQLite в WAL-режиме: FEA-пользователи, пользователи
+  Forgejo, токены, аудит; PostgreSQL — возможное расширение в будущем.
 - **Административный CLI** — выпуск/отзыв токенов, импорт cookie
   пользователя Forgejo, bootstrap, диагностика.
 
@@ -28,7 +28,7 @@
                                 +---------------------+
                                            |
                                            v
-                                  SQLite/PostgreSQL
+                                  SQLite (WAL)
                                   tokens, sessions, audit
 ```
 
@@ -132,32 +132,36 @@
 
 ```text
 fea_users
-  id, username, password_hash, role, status, created_at, last_login_at
+  id, username, password_hash, role, status, must_change_password,
+  created_at, updated_at, last_login_at
 
 fea_sessions                     # серверный реестр JWT-сессий (jti)
   jti, user_id, created_at, expires_at, revoked_at
 
-forgejo_users                    # ранее upstream_accounts
-  id, forgejo_url, username, session_ciphertext,
-  expires_at, status, updated_at
+forgejo_users
+  id, base_url, username, session_ciphertext,
+  status, expires_at, created_at, updated_at
 
 tokens
-  id, kind, token_prefix, token_hash, name, claims_yaml,
-  owner_id, forgejo_user_id,
+  id, kind, name, description, token_prefix, token_hash, claims_yaml,
+  owner, owner_user_id, forgejo_user_id,
   created_at, expires_at, revoked_at, last_used_at
 
 audit_log
-  id, ts, token_id, actor_id, action, resource, status, error_code, latency_ms, ip
+  id, ts, token_id, actor_id, action, resource, method, path, outcome,
+  status, error_code, latency_ms, ip
 ```
 
-`kind` — `action` или `control`; `owner_id` — token owner (`fea_users.id` или
-сервисная identity); `forgejo_user_id` — только для action token.
-`claims_yaml` — канонический разрежённый YAML (см. [`vision.md`](vision.md)).
+`kind` — `action` или `control`; `owner` — строковая метка владельца,
+`owner_user_id` — ссылка на `fea_users.id` (token owner); `forgejo_user_id` —
+только для action token. `claims_yaml` — канонический разрежённый YAML
+(см. [`vision.md`](vision.md)).
 
 Отдельное поле для CSRF-токена не требуется: в Forgejo 17.0.4 CSRF-токен не
 используется (см. [`forgejo-browser-api.md`](forgejo-browser-api.md), §3.2).
 
-Для 2 ГБ VDS достаточно SQLite в WAL-режиме. При желании — PostgreSQL.
+Для 2 ГБ VDS используется SQLite в WAL-режиме. PostgreSQL — возможное
+расширение в будущем (в текущей реализации не поддерживается).
 Ключ шифрования cookie хранится вне БД (env/secret file с правами `600`).
 
 ## Конфигурация

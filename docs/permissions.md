@@ -12,7 +12,7 @@
 - Токен показывается один раз при создании.
 - У токена есть:
   - имя и описание;
-  - владелец (`owner_id`, token owner: FEA user или сервисная identity);
+  - владелец (`owner_user_id` для control-токена; строковая метка `owner` для action-токена);
   - дата создания;
   - срок действия;
   - статус (`active`/`revoked`);
@@ -40,28 +40,16 @@
 Каждое право привязано к ресурсам: организации, репозиторию, проекту, колонке,
 ишую.
 
-Пример:
+Пример claims:
 
-```json
-{
-  "permissions": [
-    {
-      "action": "issue.read",
-      "repos": ["HistoryGraphOrganization/history-graph-frontend"]
-    },
-    {
-      "action": "issue.create",
-      "repos": ["HistoryGraphOrganization/history-graph-frontend"]
-    },
-    {
-      "action": "project.issue.add",
-      "org": "HistoryGraphOrganization",
-      "project_id": 1,
-      "column_id": 1,
-      "repos": ["HistoryGraphOrganization/history-graph-frontend"]
-    }
-  ]
-}
+```yaml
+expiresAt: 2027-03-01T00:00:00Z
+forgejoAPIVersion: "17.0.4"
+repos: ["HistoryGraphOrganization/history-graph-frontend"]
+projects: ["HistoryGraphOrganization/1"]
+issue.read: r
+issue.create: w
+project.issue.add: w
 ```
 
 Правила:
@@ -83,7 +71,7 @@
 - право на проект не даёт права на код/PR/настройки репозитория;
 - отдельно описываются лимиты: максимальный размер тела, rate limit, число
   запросов в минуту, максимальная пагинация;
-- права могут быть заданы в конфиге/БД при создании токена; изменение прав
+- права задаются claims токена при создании или изменении; изменение прав
   применяется сразу после перечитывания записи токена.
 
 ## Claims и YAML
@@ -94,7 +82,7 @@
 |---|---|
 | `r` | только чтение |
 | `w` | только запись |
-| `rw` | чтение и запись (для read-only/write-only нормализуется) |
+| `rw` | входное значение для совместимости; при сохранении нормализуется по категории действия и в каноническом YAML не остаётся (`r` у read-only, `w` у write-only) |
 | `x` | явный запрет (эквивалент отсутствия claim) |
 
 Семантика значения зависит от действия:
@@ -141,8 +129,8 @@ project.issue.add: w
   `expiresAt`, дата в прошлом — ошибка.
 - В web-UI YAML синхронизирован с тумблерами `read`/`write` в обе стороны;
   сервер валидирует заново.
-- Где хранятся ресурсы (repos/org/project), если YAML содержит только claims, —
-  открытый вопрос: отдельное поле токена или будущий блок `scope:`.
+- Ресурсы хранятся в том же YAML верхнеуровневыми allowlist'ами `repos` и
+  `projects` (отдельного блока `scope:` нет).
 
 Подробности UI и синхронизации: [`vision.md`](vision.md), §3–4.
 Подробный разбор каждого claim (что разрешает, где проверяется, почему у
@@ -178,18 +166,19 @@ project.issue.add: w
 Создание action token:
 
 ```bash
-fea token create \
+python -m fea token create \
   --kind action \
   --name "agent-issues" \
   --owner agent-issues \
-  --forgejo-user bot-history-graph \
-  --claims claims.yaml
+  --forgejo-user <id> \
+  --claims-file claims.example.yml
 ```
 
-Создание control token:
+Создание control token (владелец — существующий FEA-пользователь):
 
 ```bash
-fea token create --kind control --owner alice --name "alice-cli" --claims claims.yaml
+python -m fea token create --kind control --fea-user <fea_user_id> \
+  --name "alice-cli" --claims-file claims.yaml
 ```
 
 Секрет выводится один раз. В web-UI то же самое делается через редактор
@@ -198,20 +187,20 @@ fea token create --kind control --owner alice --name "alice-cli" --claims claims
 Отзыв (обратимый):
 
 ```bash
-fea token revoke <token_id>
+python -m fea token revoke <token_id>
 ```
 
 Отозванный токен можно редактировать и перевыпустить заново. Удаление
 безвозвратно:
 
 ```bash
-fea token delete <token_id>
+python -m fea token delete <token_id>
 ```
 
 Ротация/перевыпуск: новый секрет при тех же claims; старый секрет
 инвалидируется сразу. Для смены срока на `now + X` минут:
-`fea token reissue <token_id> --minutes X` (в web-UI последнее выбранное X
-сохраняется).
+`python -m fea token reissue <token_id> --minutes X` (в web-UI последнее
+выбранное X сохраняется в `localStorage`).
 
 ## Режимы Forgejo и права
 
@@ -225,9 +214,11 @@ fea token delete <token_id>
 
 ## Ограничения и открытые вопросы
 
-- Нужно ли привязывать токен к одному пользователю Forgejo или разрешать выбор
-  аккаунта правом?
-- Нужны ли права на уровне отдельного ишуя, или достаточно репозитория/проекта?
-- Где хранить ресурсы claims (repos/org/project), если YAML содержит только
-  имена действий и режимы?
-- Как ограничивать пагинацию и размер ответа, чтобы агент не выкачивал весь граф?
+- Сейчас action-токен привязан к одному `forgejo_user_id`; несколько
+  upstream-аккаунтов — в планах следующих версий.
+- Права задаются на уровне репозитория/проекта, без ограничений на отдельный
+  ишуй.
+- Отдельного лимита пагинации в claims нет: `limit` ограничен 1..100 для
+  ишуев/комментариев, у списков проектов доступен только `page`.
+- Возможные продуктовые вопросы (матрица claims, история версий прав в
+  аудите) перечислены в [`vision.md`](vision.md), §5.
