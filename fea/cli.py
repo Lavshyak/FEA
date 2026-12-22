@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import secrets
 import stat
@@ -57,20 +58,38 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     from .app import create_app
 
-    settings = load_settings(args.config)
-    app = create_app(settings)
-    host = args.host or settings.listen_host
-    port = args.port or settings.listen_port
-    # Never trust client-supplied X-Forwarded-For: there is no trusted-proxy
-    # configuration, so uvicorn must keep request.client.host from the socket.
-    uvicorn.run(
-        app,
-        host=host,
-        port=port,
-        log_level=args.log_level,
-        proxy_headers=False,
-        forwarded_allow_ips=None,
+    level_name = str(args.log_level or "info").upper()
+    level = getattr(logging, level_name, logging.INFO)
+    fea_logger = logging.getLogger("fea")
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter("%(levelname)s:     %(name)s - %(message)s")
     )
+    previous_handlers = list(fea_logger.handlers)
+    previous_level = fea_logger.level
+    previous_propagate = fea_logger.propagate
+    fea_logger.handlers = [handler]
+    fea_logger.setLevel(level)
+    fea_logger.propagate = False
+    try:
+        settings = load_settings(args.config)
+        app = create_app(settings)
+        host = args.host or settings.listen_host
+        port = args.port or settings.listen_port
+        # Never trust client-supplied X-Forwarded-For: there is no trusted-proxy
+        # configuration, so uvicorn must keep request.client.host from the socket.
+        uvicorn.run(
+            app,
+            host=host,
+            port=port,
+            log_level=args.log_level,
+            proxy_headers=False,
+            forwarded_allow_ips=None,
+        )
+    finally:
+        fea_logger.handlers = previous_handlers
+        fea_logger.setLevel(previous_level)
+        fea_logger.propagate = previous_propagate
     return 0
 
 

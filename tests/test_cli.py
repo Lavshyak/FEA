@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from fea import __version__
 from fea.app import create_app
 from fea.cli import main as cli_main
 from fea.config import load_settings
@@ -240,6 +241,7 @@ project.issue.add: w
             code, _out, err = self.run_cli("serve")
         self.assertEqual(code, 0, err)
         self.assertTrue(run.called)
+        self.assertIn(f"FEA {__version__} starting", err)
         kwargs = run.call_args.kwargs
         self.assertIs(kwargs.get("proxy_headers"), False)
         self.assertIsNone(kwargs.get("forwarded_allow_ips"))

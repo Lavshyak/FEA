@@ -82,6 +82,14 @@ class ForgejoCredentialsIn(BaseModel):
     cookie: str = Field(min_length=1, max_length=16384)
 
 
+class ForgejoPatIn(BaseModel):
+    pat: str = Field(
+        min_length=1,
+        max_length=4096,
+        description="Personal access token пользователя Forgejo (не возвращается API).",
+    )
+
+
 class TokenCreate(BaseModel):
     kind: Literal["action", "control"] = "action"
     name: str = Field(min_length=1, max_length=128)
@@ -89,6 +97,16 @@ class TokenCreate(BaseModel):
     forgejo_user_id: int | None = Field(default=None, ge=1)
     claims_yaml: str | None = Field(default=None, max_length=70000)
     claims: dict[str, Any] | None = None
+    forgejo_pat: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4096,
+        description=(
+            "Необязательный PAT выбранного пользователя Forgejo: проверяется "
+            "через `GET /api/v1/user` и сохраняется зашифрованным. Не "
+            "возвращается в ответах, UI и аудите."
+        ),
+    )
 
     @model_validator(mode="after")
     def _exactly_one_claims_source(self) -> "TokenCreate":
@@ -103,6 +121,16 @@ class TokenUpdate(BaseModel):
     forgejo_user_id: int | None = Field(default=None, ge=1)
     claims_yaml: str | None = Field(default=None, max_length=70000)
     claims: dict[str, Any] | None = None
+    forgejo_pat: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4096,
+        description=(
+            "Необязательный новый PAT пользователя Forgejo токена: проверяется "
+            "и сохраняется зашифрованным. Пустое/отсутствующее значение PAT не "
+            "меняет; для очистки используйте DELETE `/forgejo-users/{id}/pat`."
+        ),
+    )
 
     @model_validator(mode="after")
     def _at_most_one_claims_source(self) -> "TokenUpdate":
@@ -369,8 +397,16 @@ class ForgejoUserOut(BaseModel):
     username: str = Field(description="Логин пользователя Forgejo.")
     status: str = Field(description="Статус сессии: `active` или `expired`.")
     expires_at: str | None = Field(default=None, description="Срок сессии, если известен.")
+    has_pat: bool = Field(
+        default=False,
+        description="Задан ли зашифрованный PAT для REST API (сам PAT не возвращается).",
+    )
+    pat_checked_at: str | None = Field(
+        default=None,
+        description="Когда PAT последний раз успешно проверен (ISO 8601).",
+    )
     created_at: str = Field(description="Дата добавления (ISO 8601).")
-    updated_at: str = Field(description="Дата обновления сессии (ISO 8601).")
+    updated_at: str = Field(description="Дата обновления (ISO 8601).")
 
 
 class ForgejoUserListOut(BaseModel):

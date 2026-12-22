@@ -70,7 +70,9 @@ def _issue_info(
         if not isinstance(data, dict):
             raise upstream_error("Unexpected issue info response")
         return data
-    return state.api.get_issue(repo_owner, repo_name, issue_index)
+    return state.api.get_issue(
+        repo_owner, repo_name, issue_index, forgejo_user_id=ctx.forgejo_user_id
+    )
 
 
 def _card_allowed(ctx: TokenContext, card: dict[str, Any]) -> bool:

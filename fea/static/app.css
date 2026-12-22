@@ -96,6 +96,8 @@ input:disabled, textarea:disabled, select:disabled { background: var(--surface-2
 .field code { font-size: 0.82rem; background: #eef2f9; padding: 1px 4px; border-radius: 4px; }
 .field-error, .form-error { color: var(--danger); background: var(--danger-soft); border: 1px solid #f3c3bd; border-radius: 8px; padding: 8px 10px; font-size: 0.88rem; white-space: pre-wrap; }
 .field-ok { color: var(--green); font-size: 0.86rem; font-weight: 600; }
+.pat-block { display: flex; flex-direction: column; gap: 8px; }
+.pat-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 
 /* Auth */
@@ -113,6 +115,7 @@ input:disabled, textarea:disabled, select:disabled { background: var(--surface-2
 .tab { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600; padding: 7px 12px; border-radius: 8px; cursor: pointer; }
 .tab:hover { background: var(--surface-2); color: var(--text); }
 .tab.active { background: var(--accent-soft); color: var(--accent-dark); }
+.version-chip { color: var(--muted); font-size: 0.78rem; border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
 .user-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
 .role-badge { background: #eef2f9; border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: 0.76rem; font-weight: 700; color: #3d4860; text-transform: uppercase; letter-spacing: 0.03em; }
 .content { max-width: 1200px; margin: 0 auto; padding: 26px 24px 60px; }

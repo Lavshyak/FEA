@@ -573,6 +573,14 @@ function renderTokenGroup(key, group) {
     title.appendChild(make("h2", { text: user.username }));
     if (user.id !== null) {
       title.appendChild(make("span", { className: `status-pill ${user.status}`, text: userStatusLabel(user.status) }));
+      const patHint = user.has_pat
+        ? `PAT задан${user.pat_checked_at ? `, проверен ${localDateTime(user.pat_checked_at)}` : ""}`
+        : "PAT не задан — используется fallback FEA_FORGEJO_TOKEN, если он настроен";
+      title.appendChild(make("span", {
+        className: `status-pill ${user.has_pat ? "active" : "disabled"}`,
+        text: user.has_pat ? "PAT задан" : "PAT не задан",
+        title: patHint,
+      }));
       if (user.updated_at) {
         title.appendChild(make("span", { className: "muted small", text: `сессия обновлена ${localDateTime(user.updated_at)}` }));
       }
@@ -588,14 +596,20 @@ function renderTokenGroup(key, group) {
         type: "button",
         text: "Обновить cookie",
       });
-      updateBtn.addEventListener("click", () => openForgejoModal("update", user));
+      updateBtn.addEventListener("click", () => openForgejoModal("update", user, "cookie"));
+      const patBtn = make("button", {
+        className: "btn small ghost",
+        type: "button",
+        text: user.has_pat ? "Изменить PAT" : "Задать PAT",
+      });
+      patBtn.addEventListener("click", () => openForgejoModal("update", user, "pat"));
       const addBtn = make("button", {
         className: "btn small primary",
         type: "button",
         text: "+ Добавить токен действий",
       });
       addBtn.addEventListener("click", () => openTokenEditor({ mode: "create", forgejoUserId: user.id }));
-      actions.append(updateBtn, addBtn);
+      actions.append(updateBtn, patBtn, addBtn);
       head.appendChild(actions);
     }
   }
@@ -790,23 +804,87 @@ async function revokeToken(token) {
   }
 }
 
-// ---- Forgejo cookie modal ------------------------------------------------
+// ---- Forgejo user modal (cookie + PAT) -----------------------------------
 
-function openForgejoModal(mode, user = null) {
-  state.forgejoModal = { mode, userId: user ? user.id : null };
+function findForgejoUser(userId) {
+  if (userId === null || userId === undefined || userId === "") return null;
+  return state.forgejoUsers.find((user) => Number(user.id) === Number(userId)) || null;
+}
+
+function patStatusText(user) {
+  if (!user) return "Пользователь Forgejo не выбран.";
+  if (user.has_pat) {
+    const checked = user.pat_checked_at ? ` · проверен ${localDateTime(user.pat_checked_at)}` : "";
+    return `PAT задан${checked}. Новый PAT заменит сохранённый после проверки.`;
+  }
+  return "PAT не задан. Запросы к приватным репозиториям используют fallback FEA_FORGEJO_TOKEN, если он настроен.";
+}
+
+function storeForgejoUser(updated) {
+  const index = state.forgejoUsers.findIndex((user) => Number(user.id) === Number(updated.id));
+  if (index >= 0) state.forgejoUsers[index] = updated;
+  else state.forgejoUsers.push(updated);
+  renderTokens();
+}
+
+function updateTokenPatUi() {
+  const editor = state.editor;
+  const field = $("token-pat-field");
+  if (!editor || !field) return;
+  const isAction = editor.kind === "action";
+  field.hidden = !isAction;
+  if (!isAction) return;
+  const userId = $("token-forgejo-user").value;
+  const user = findForgejoUser(userId);
+  $("token-pat-status").textContent = patStatusText(user);
+  $("token-pat-clear").hidden = !(user && user.has_pat);
+}
+
+function updateForgejoPatUi() {
+  const userId = state.forgejoModal?.userId;
+  const user = findForgejoUser(userId);
+  $("forgejo-pat-status").textContent = patStatusText(user);
+  $("forgejo-pat-clear").hidden = !(user && user.has_pat);
+}
+
+function openForgejoModal(mode, user = null, focusField = "cookie") {
+  state.forgejoModal = { mode, userId: user ? user.id : null, focusField };
   $("forgejo-cookie").value = "";
+  $("forgejo-pat").value = "";
   $("forgejo-error").hidden = true;
+  $("forgejo-pat-section").hidden = mode !== "update";
   if (mode === "update") {
-    $("forgejo-modal-title").textContent = `Обновить cookie — ${user.username}`;
-    $("forgejo-modal-subtitle").textContent = "Новая cookie проверится запросом к Forgejo и заменит сохранённую сессию.";
-    $("forgejo-save").textContent = "Проверить и обновить";
+    $("forgejo-modal-title").textContent = `Пользователь Forgejo — ${user.username}`;
+    $("forgejo-modal-subtitle").textContent = "Можно обновить cookie и/или PAT: пустое поле не меняется. Оба секрета проверяются в Forgejo и хранятся только в зашифрованном виде.";
+    $("forgejo-cookie-hint").textContent = "Оставьте пустым, если не хотите менять cookie. Вставьте значение заголовка Cookie целиком (можно с префиксом Cookie:).";
+    $("forgejo-save").textContent = "Проверить и сохранить";
+    updateForgejoPatUi();
   } else {
     $("forgejo-modal-title").textContent = "Добавить пользователя Forgejo";
-    $("forgejo-modal-subtitle").textContent = "Cookie проверяется запросом к Forgejo и хранится только в зашифрованном виде.";
+    $("forgejo-modal-subtitle").textContent = "Cookie проверяется запросом к Forgejo и хранится только в зашифрованном виде. PAT можно будет задать после создания.";
     $("forgejo-save").textContent = "Проверить и сохранить";
   }
   $("forgejo-modal").hidden = false;
-  setTimeout(() => $("forgejo-cookie").focus(), 0);
+  const target = mode === "update" && focusField === "pat" ? $("forgejo-pat") : $("forgejo-cookie");
+  setTimeout(() => target.focus(), 0);
+}
+
+async function clearForgejoPat(user, after) {
+  if (!user) return;
+  const ok = await confirmDialog(
+    `Очистить PAT пользователя Forgejo «${user.username}»? Все action-токены этого пользователя перестанут использовать PAT и перейдут на fallback FEA_FORGEJO_TOKEN, если он задан.`,
+    "Очистить PAT",
+    true
+  );
+  if (!ok) return;
+  try {
+    const updated = await api(`/forgejo-users/${user.id}/pat`, { method: "DELETE" });
+    storeForgejoUser(updated);
+    toast("PAT очищен", "success");
+    if (after) after(updated);
+  } catch (err) {
+    toast(err.message, "error");
+  }
 }
 
 async function submitForgejoCookie(event) {
@@ -814,8 +892,14 @@ async function submitForgejoCookie(event) {
   const errorBox = $("forgejo-error");
   errorBox.hidden = true;
   const cookie = $("forgejo-cookie").value.trim();
-  if (!cookie) {
+  const pat = state.forgejoModal.mode === "update" ? $("forgejo-pat").value.trim() : "";
+  if (state.forgejoModal.mode === "create" && !cookie) {
     errorBox.textContent = "Вставьте Cookie header";
+    errorBox.hidden = false;
+    return;
+  }
+  if (state.forgejoModal.mode === "update" && !cookie && !pat) {
+    errorBox.textContent = "Укажите новую cookie и/или новый PAT";
     errorBox.hidden = false;
     return;
   }
@@ -824,16 +908,29 @@ async function submitForgejoCookie(event) {
   try {
     let result;
     if (state.forgejoModal.mode === "update") {
-      result = await api(`/forgejo-users/${state.forgejoModal.userId}/cookie`, {
-        method: "POST",
-        body: { cookie },
-      });
+      const userId = state.forgejoModal.userId;
+      if (cookie) {
+        result = await api(`/forgejo-users/${userId}/cookie`, {
+          method: "POST",
+          body: { cookie },
+        });
+      }
+      if (pat) {
+        result = await api(`/forgejo-users/${userId}/pat`, {
+          method: "POST",
+          body: { pat },
+        });
+      }
+      $("forgejo-cookie").value = "";
+      $("forgejo-pat").value = "";
+      $("forgejo-modal").hidden = true;
+      toast(pat ? "PAT проверен и сохранён" : "Cookie обновлена", "success");
     } else {
       result = await api("/forgejo-users", { method: "POST", body: { cookie } });
+      $("forgejo-cookie").value = "";
+      $("forgejo-modal").hidden = true;
+      toast(`Пользователь Forgejo «${result.username}» сохранён, сессия ${userStatusLabel(result.status)}`, "success");
     }
-    $("forgejo-cookie").value = "";
-    $("forgejo-modal").hidden = true;
-    toast(`Пользователь Forgejo «${result.username}» сохранён, сессия ${userStatusLabel(result.status)}`, "success");
     await loadData();
   } catch (err) {
     errorBox.textContent = err.message;
@@ -918,6 +1015,7 @@ function openTokenEditor({ mode, token = null, forgejoUserId = null }) {
     : "Тумблеры прав и YAML синхронизированы в обе стороны. Пока YAML невалиден, сохранение заблокировано.";
   $("token-name").value = token?.name || "";
   $("token-description").value = token?.description || "";
+  $("token-forgejo-pat").value = "";
   $("token-kind").value = state.editor.kind;
   populateForgejoSelect();
   renderEditor();
@@ -958,6 +1056,7 @@ function populateForgejoSelect() {
   const disabled = editor.mode === "edit" && editor.readOnlyClaims;
   select.disabled = disabled;
   $("token-kind").disabled = !isAdmin() || editor.mode === "edit";
+  updateTokenPatUi();
 }
 
 function renderEditor() {
@@ -987,6 +1086,7 @@ function syncTokenKindVisibility() {
   if (!isAction) {
     $("token-forgejo-user").value = "";
   }
+  updateTokenPatUi();
 }
 
 function renderClaimToggles() {
@@ -1295,6 +1395,7 @@ async function submitToken(event) {
     }
     canonical = editor.validatedCanonical || editor.yaml;
   }
+  const pat = editor.kind === "action" ? $("token-forgejo-pat").value.trim() : "";
   editor.saving = true;
   updateSaveButton();
   try {
@@ -1312,6 +1413,7 @@ async function submitToken(event) {
         const forgejoId = Number($("token-forgejo-user").value);
         if (!forgejoId) throw new ApiError("Выберите пользователя Forgejo", 400, "INVALID_REQUEST");
         body.forgejo_user_id = forgejoId;
+        if (pat) body.forgejo_pat = pat;
       }
       const result = await api("/tokens", { method: "POST", body });
       editor.dirty = false;
@@ -1333,6 +1435,7 @@ async function submitToken(event) {
           body.forgejo_user_id = forgejoId;
         }
       }
+      if (editor.kind === "action" && pat) body.forgejo_pat = pat;
       await api(`/tokens/${editor.token.id}`, { method: "PATCH", body });
       editor.dirty = false;
       $("token-modal").hidden = true;
@@ -1364,6 +1467,7 @@ async function requestCloseTokenModal() {
 function closeTokenEditor() {
   if (state.editor?.validationTimer) clearTimeout(state.editor.validationTimer);
   state.editor = null;
+  $("token-forgejo-pat").value = "";
   $("token-modal").hidden = true;
 }
 
@@ -1626,9 +1730,26 @@ function bindEvents() {
   $("token-forgejo-user").addEventListener("change", () => {
     if (state.editor) {
       state.editor.forgejoUserId = $("token-forgejo-user").value;
+      $("token-forgejo-pat").value = "";
       markDirty();
       populateForgejoSelect();
+      updateTokenPatUi();
     }
+  });
+  $("token-forgejo-pat").addEventListener("input", markDirty);
+  $("token-pat-clear").addEventListener("click", () => {
+    const user = findForgejoUser($("token-forgejo-user").value);
+    clearForgejoPat(user, () => {
+      $("token-forgejo-pat").value = "";
+      updateTokenPatUi();
+    });
+  });
+  $("forgejo-pat-clear").addEventListener("click", () => {
+    const user = findForgejoUser(state.forgejoModal?.userId);
+    clearForgejoPat(user, () => {
+      $("forgejo-pat").value = "";
+      updateForgejoPatUi();
+    });
   });
 
   $("add-fea-user-btn").addEventListener("click", openFeaUserModal);

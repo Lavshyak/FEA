@@ -62,14 +62,14 @@ FEA решает это как action-based шлюз: агент видит то
 
 ```text
 Агент --(FEA-токен)--> FEA API --(проверка прав)--> Forgejo
-                                              |-- официальный REST API (PAT бота)
+                                              |-- официальный REST API (PAT пользователя Forgejo / глобальный)
                                               `-- web-сессия + cross-origin заголовки (только для gap-операций)
 ```
 
 1. Агент отправляет запрос в FEA API с `Authorization: Bearer <FEA-токен>`.
 2. FEA аутентифицирует токен: префикс, хэш секрета, срок действия, отзыв, rate limit.
 3. FEA проверяет право на конкретное действие и ресурсы.
-4. FEA выбирает привязанного пользователя Forgejo (upstream-аккаунт) и сессию.
+4. FEA выбирает привязанного пользователя Forgejo (upstream-аккаунт), его PAT для REST API и сессию для web-адаптера.
 5. FEA выполняет операцию в Forgejo через официальный API или web-адаптер.
 6. FEA преобразует ответ в собственный DTO и отдаёт только разрешённые поля.
 7. FEA пишет запись в аудит-лог.
@@ -110,6 +110,12 @@ python -m fea serve
 # web-UI: http://127.0.0.1:8088/   (Swagger UI: /api/v1/docs)
 ```
 
+PAT Forgejo для REST API можно не задавать в `.env`: его можно вставить в
+web-UI FEA у пользователя Forgejo или в редакторе action-токена (поле
+`forgejo_pat` в control API). PAT проверяется запросом к Forgejo
+`GET /api/v1/user`, хранится только в зашифрованном виде и не показывается
+после сохранения; `forgejo_token`/`FEA_FORGEJO_TOKEN` остаётся fallback.
+
 ### Запуск в Docker
 
 ```bash
@@ -120,7 +126,7 @@ docker compose logs -f fea   # временный пароль admin печат�
 
 - Образ: `Dockerfile` (Python 3.12 slim, непривилегированный пользователь `fea`,
   healthcheck на `/api/v1/healthz`). Сборка получает теги `fea:<версия>`
-  (сейчас `fea:0.2.4`) и `fea:latest`.
+  (сейчас `fea:0.2.6`) и `fea:latest`.
 - Данные (`fea.db`) и ключ шифрования (`cookie.key`) лежат в `/data`
   (в `docker-compose.caddy.yml` — в volume `fea-data`; в `docker-compose.yml`
   можно раскомментировать отдельный volume `fea-data`). Если `FEA_ENCRYPTION_KEY`
@@ -237,19 +243,26 @@ Web-UI не создаёт отдельного серверного проце�
   (ротация/отзыв при refresh, logout, смене пароля/роли, disable), CSRF
   `X-FEA-CSRF`, rate limit входа и control API;
 - web-UI без сборщика: главный экран пользователей Forgejo с action-токенами,
-  добавление/обновление cookie, редактор токена с тумблерами `r`/`w`,
+  добавление/обновление cookie, задание/замена/очистка PAT Forgejo (в модалке
+  пользователя Forgejo и в редакторе action-токена; секрет не показывается,
+  статус «PAT задан/не задан»), редактор токена с тумблерами `r`/`w`,
   сводкой выдачи прав и YAML-редактором с двусторонней синхронизацией,
-  пользователи FEA, аудит; скриншоты — в [`docs/screenshots/`](docs/screenshots/);
-- control API: FEA-пользователи, пользователи Forgejo, токены, валидация YAML
-  claims, аудит;
+  пользователи FEA, аудит; версия FEA выводится в логах запуска и в верхней
+  панели web-UI после входа; скриншоты — в [`docs/screenshots/`](docs/screenshots/);
+- control API: FEA-пользователи, пользователи Forgejo (cookie и PAT), токены,
+  валидация YAML claims, аудит;
+- PAT Forgejo хранится в `forgejo_users` в AES-GCM (отдельный AAD
+  `fea-forgejo-pat-v1`), проверяется через `GET /api/v1/user` со сверкой
+  логина; каждый REST-запрос action-токена берёт PAT привязанного
+  пользователя Forgejo, при отсутствии — fallback `forgejo_token`;
 - claims YAML с валидацией (`.NET`-даты, `r`/`w`/`rw`/`x`, нормализация по
   категориям действий read-only/write-only, запрет неизвестных claims,
   дубликатов, якорей/алиасов; `repos`/`projects` — явные allowlist'ы с
   обязательным `owner/` в шаблоне; пустой список запрещает все ресурсы);
-- Forgejo API-адаптер (ишуи, комментарии, лейблы) и web-адаптер для проектов
-  уровня организации и уровня пользователя Forgejo 17.0.4; режимы
-  `forgejo_mode` (`api`/`web`/`hybrid`); карточки проектов фильтруются по
-  allowlist `repos`;
+- Forgejo API-адаптер (ишуи, комментарии, лейблы; PAT пользователя Forgejo
+  или глобальный fallback) и web-адаптер для проектов уровня организации и
+  уровня пользователя Forgejo 17.0.4; режимы `forgejo_mode`
+  (`api`/`web`/`hybrid`); карточки проектов фильтруются по allowlist `repos`;
 - DTO allowlist, единый формат ошибок, аудит без секретов, лимит тела по
   фактически прочитанным байтам (включая chunked), нормализация пути;
 - OpenAPI: артефакт `docs/openapi.json` в репозитории + `/api/v1/openapi.json`

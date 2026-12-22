@@ -173,3 +173,20 @@ Forgejo/парсинг HTML или, наоборот, работать без RE
 отклоняются; в `web`-режиме внутренний ID ишуя получается через web
 `GET /{owner}/{repo}/issues/{index}/info`; для `api`-режима cookie-операции
 недоступны и через control API, и через CLI.
+
+## ADR-014: PAT Forgejo в web-UI и у пользователя Forgejo
+
+**Решение:** PAT Forgejo хранится зашифрованным (AES-GCM, отдельный AAD
+`fea-forgejo-pat-v1`) в `forgejo_users.pat_ciphertext` и используется всеми
+action-токенами этого пользователя Forgejo; задаётся через web-UI/control API
+(`POST/DELETE /api/v1/forgejo-users/{id}/pat` или `forgejo_pat` в создании/
+обновлении action-токена), проверяется через `GET /api/v1/user` со сверкой
+логина. Глобальный `forgejo_token`/`FEA_FORGEJO_TOKEN` остаётся fallback.
+
+**Причина:** один PAT на бот-аккаунт не зависит от количества action-токенов,
+его можно заменить без правки `.env` и пересоздания контейнера; раздельные AAD
+исключают подмену шифротекста cookie на PAT.
+
+**Следствия:** PAT не возвращается в API/UI/аудите (только `has_pat` и
+`pat_checked_at`); при смене логина через cookie PAT очищается; удаление PAT
+идемпотентно; каждый REST-вызов получает PAT через `ctx.forgejo_user_id`.

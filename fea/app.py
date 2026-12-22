@@ -48,6 +48,7 @@ from .schemas import (
     FeaUserPasswordResetOut,
     FeaUserUpdate,
     ForgejoCredentialsIn,
+    ForgejoPatIn,
     ForgejoUserListOut,
     ForgejoUserOut,
     HealthOut,
@@ -161,10 +162,10 @@ control API. Токены хранятся в БД только как SHA-256-�
 - `admin`: управляет пользователями FEA, любыми токенами (включая
   control-токены), смотрит аудит.
 - `user`: управляет пользователями Forgejo (добавляет по cookie, обновляет
-  cookie, проверяет сессию), видит список пользователей Forgejo, создаёт
-  action-токены и видит/обслуживает только свои токены; чужие токены скрыты,
-  control-токены создаёт только администратор. Менять claims и привязку к
-  Forgejo у существующего токена может только администратор.
+  cookie, проверяет сессию, задаёт/очищает PAT), видит список пользователей
+  Forgejo, создаёт action-токены и видит/обслуживает только свои токены; чужие
+  токены скрыты, control-токены создаёт только администратор. Менять claims и
+  привязку к Forgejo у существующего токена может только администратор.
 
 ## Формат ошибок
 
@@ -182,8 +183,12 @@ control API. Токены хранятся в БД только как SHA-256-�
 
 Ответы формируются по allowlist: сырые поля Forgejo (внутренние ID,
 `repository`, `original_author`, `assets` и т.п.) наружу не отдаются.
-Cookie Forgejo и пароли FEA-пользователей хранятся только в защищённом виде и
-никогда не возвращаются API. Каждый запрос пишется в аудит-лог без секретов.
+Cookie и PAT Forgejo, а также пароли FEA-пользователей хранятся только в
+защищённом виде (AES-GCM с раздельными AAD) и никогда не возвращаются API,
+web-UI, в логи или аудит. PAT можно задать в web-UI (у пользователя Forgejo
+или при создании/редактировании action-токена); при отсутствии PAT
+используется глобальный `forgejo_token`/`FEA_FORGEJO_TOKEN`. Каждый запрос
+пишется в аудит-лог без секретов.
 
 Подробная документация: `README.md` и каталог `docs/` репозитория.
 """
@@ -207,7 +212,7 @@ OPENAPI_TAGS = [
     {
         "name": "control",
         "description": (
-            "Control API: FEA-пользователи, пользователи Forgejo (cookie), "
+            "Control API: FEA-пользователи, пользователи Forgejo (cookie, PAT), "
             "action/control-токены, валидация YAML claims и аудит. Недоступно "
             "для action-токенов. Для cookie-сессии изменяющие запросы требуют "
             "`X-FEA-CSRF`."
@@ -298,6 +303,7 @@ _CONTROL_PATHS = {
     "/api/v1/forgejo-users/{user_id}",
     "/api/v1/forgejo-users/{user_id}/cookie",
     "/api/v1/forgejo-users/{user_id}/check",
+    "/api/v1/forgejo-users/{user_id}/pat",
     "/api/v1/tokens",
     "/api/v1/tokens/validate",
     "/api/v1/tokens/{token_id}",
@@ -400,8 +406,13 @@ def create_app(
 ) -> FastAPI:
     settings = settings or load_settings()
     settings.root_path = normalize_root_path(settings.root_path)
+    logger.info(
+        "FEA %s starting (forgejo_mode=%s)",
+        __version__,
+        settings.forgejo_mode,
+    )
     db = Database(settings.db_path)
-    api = api_client or ForgejoAPIClient(settings)
+    api = api_client or ForgejoAPIClient(settings, db=db)
 
     app = FastAPI(
         title="FEA — Forgejo Extended API",
@@ -604,6 +615,7 @@ def create_app(
     def root() -> HTMLResponse:
         html = (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
         html = html.replace("__FEA_ROOT__", settings.root_path)
+        html = html.replace("__FEA_VERSION__", __version__)
         return HTMLResponse(
             html.replace(
                 "__FEA_CLAIM_KINDS__",
@@ -926,6 +938,51 @@ def create_app(
             get_app_state(request), ctx, user_id
         )
 
+    @app.post(
+        "/api/v1/forgejo-users/{user_id}/pat",
+        tags=["control"],
+        summary="Задать или обновить PAT пользователя Forgejo",
+        description=(
+            "Проверяет PAT запросом к Forgejo `GET /api/v1/user` с "
+            "`Authorization: token <PAT>` и сверяет логин с логином "
+            "пользователя Forgejo. PAT хранится только в зашифрованном виде "
+            "(AES-GCM, отдельный AAD) и никогда не возвращается в ответах, "
+            "web-UI, логах и аудите. Доступно всем FEA-пользователям."
+        ),
+        response_model=ForgejoUserOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def set_forgejo_user_pat(
+        request: Request,
+        user_id: int,
+        payload: ForgejoPatIn,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.set_forgejo_user_pat(
+            get_app_state(request), ctx, user_id, payload
+        )
+
+    @app.delete(
+        "/api/v1/forgejo-users/{user_id}/pat",
+        tags=["control"],
+        summary="Очистить PAT пользователя Forgejo",
+        description=(
+            "Удаляет сохранённый PAT (идемпотентно). После очистки REST API "
+            "использует fallback `forgejo_token`/`FEA_FORGEJO_TOKEN`, если он "
+            "задан. Секрет не возвращается."
+        ),
+        response_model=ForgejoUserOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def clear_forgejo_user_pat(
+        request: Request,
+        user_id: int,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.clear_forgejo_user_pat(
+            get_app_state(request), ctx, user_id
+        )
+
     @app.get(
         "/api/v1/tokens",
         tags=["control"],
@@ -962,8 +1019,9 @@ def create_app(
             "текущего FEA-пользователя. Action-токен может выпускать любой "
             "FEA-пользователь (владельцем становится текущий пользователь); "
             "control-токен — только роль `admin`. Claims передаются как "
-            "`claims_yaml` или `claims` (JSON-объект). Полный секрет "
-            "возвращается один раз."
+            "`claims_yaml` или `claims` (JSON-объект). Для action-токена можно "
+            "передать `forgejo_pat`: он проверится и сохранится у выбранного "
+            "пользователя Forgejo. Полный секрет токена возвращается один раз."
         ),
         response_model=TokenCreatedOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -1016,8 +1074,10 @@ def create_app(
         summary="Изменить токен",
         description=(
             "Меняет имя/описание; admin также может изменить claims, срок и "
-            "привязку к пользователю Forgejo. Секрет при этом не меняется — для "
-            "нового секрета используйте `POST .../reissue`."
+            "привязку к пользователю Forgejo. Для action-токена можно передать "
+            "`forgejo_pat`, чтобы проверить и заменить PAT пользователя "
+            "Forgejo. Секрет токена при этом не меняется — для нового секрета "
+            "используйте `POST .../reissue`."
         ),
         response_model=TokenOut,
         responses=COMMON_ERROR_RESPONSES,

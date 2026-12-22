@@ -1,10 +1,17 @@
 # Задача: задавать PAT Forgejo через web-UI при создании/редактировании action-токена
 
-- **Статус:** открыта (2026-12-22).
+- **Статус:** реализована (2026-12-22, FEA 0.2.5).
 - **Тип:** фича FEA (web-UI + control API + хранение + API-адаптер).
 - **Источник:** требование пользователя от 2026-12-22; контекст — инцидент
   [`../incidents/2026-12-22-action-api-upstream-404.md`](../incidents/2026-12-22-action-api-upstream-404.md).
-- **Реализация:** не начата (этот файл — только постановка задачи).
+- **Реализация:** `fea/crypto.py` (`encrypt_pat`/`decrypt_pat`, AAD
+  `fea-forgejo-pat-v1`), `fea/db.py` (колонки `pat_ciphertext`/`pat_checked_at`
+  и миграция), `fea/forgejo/client.py` (`verify_pat`, выбор PAT по
+  `forgejo_user_id` с fallback), `fea/services/control.py` (валидация и
+  сохранение/очистка), control API `POST/DELETE
+  /api/v1/forgejo-users/{id}/pat` и `forgejo_pat` в `TokenCreate`/`TokenUpdate`,
+  web-UI (`token-modal`, `forgejo-modal`), OpenAPI, документация, тесты
+  (`tests/test_pat.py`).
 
 ## Проблема
 
@@ -82,10 +89,13 @@ REST-эндпоинты issues/лейблов/комментариев не ра
   (issues/лейблы/комментарии), fallback на `FEA_FORGEJO_TOKEN` сохранён.
 - Тесты и OpenAPI-артефакт актуальны.
 
-## Открытые вопросы
+## Решённые вопросы
 
-- PAT на пользователя Forgejo (рекомендуется) или отдельный PAT на каждый
-  action-токен?
-- Кто может менять PAT: только `admin` или и роль `user` (по аналогии с
-  обновлением cookie)?
-- Нужно ли показывать в UI логин/срок PAT после проверки?
+- PAT хранится у **пользователя Forgejo** (`forgejo_users`) и общий для всех
+  его action-токенов.
+- PAT могут задавать/очищать все FEA-пользователи (`admin` и `user`) — по
+  аналогии с cookie; для чужого action-токена `PATCH /tokens/{id}` по-прежнему
+  скрыт (404).
+- В UI показываются только `has_pat` («PAT задан/не задан») и
+  `pat_checked_at`; логин уже отображается как имя пользователя Forgejo, сам
+  PAT и срок его действия не возвращаются и не показываются.

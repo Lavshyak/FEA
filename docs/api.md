@@ -93,8 +93,9 @@ IP; action API — по токену и IP. При превышении — `429
 Требует JWT FEA-пользователя, cookie-сессию или `control token`; `action token`
 получает `403`. Роль `admin` управляет FEA-пользователями, пользователями
 Forgejo и любыми токенами (включая control-токены); роль `user` управляет
-пользователями Forgejo (добавление/обновление cookie, проверка сессии), видит
-их список, создаёт action-токены и видит/обслуживает только свои токены.
+пользователями Forgejo (добавление/обновление cookie, проверка сессии,
+задание/очистка PAT), видит их список, создаёт action-токены и
+видит/обслуживает только свои токены.
 
 ```text
 GET    /api/v1/fea-users
@@ -107,9 +108,11 @@ POST   /api/v1/forgejo-users              # admin: добавить по cookie 
 GET    /api/v1/forgejo-users/{user_id}
 POST   /api/v1/forgejo-users/{user_id}/cookie   # не в forgejo_mode=api
 POST   /api/v1/forgejo-users/{user_id}/check    # не в forgejo_mode=api
+POST   /api/v1/forgejo-users/{user_id}/pat      # проверить и сохранить PAT (все FEA-пользователи)
+DELETE /api/v1/forgejo-users/{user_id}/pat      # очистить PAT (идемпотентно)
 
 GET    /api/v1/tokens                     # admin — все, user — только свои
-POST   /api/v1/tokens                     # admin: action/control, claims YAML или JSON
+POST   /api/v1/tokens                     # admin: action/control, claims YAML или JSON; для action можно forgejo_pat
 POST   /api/v1/tokens/validate            # проверка YAML и канонизация
 GET    /api/v1/tokens/{token_id}
 PATCH  /api/v1/tokens/{token_id}
@@ -122,10 +125,15 @@ GET    /api/v1/audit                      # admin: последние запис
 
 Тело создания токена — те же поля, что в YAML (см.
 [`vision.md`](vision.md), §4): `expiresAt`, `forgejoAPIVersion`, claims
-`r|w|rw|x`. Ответ содержит секрет один раз. Для `action` требуется
-`forgejo_user_id`; action-токен может создать любой FEA-пользователь, и
-владельцем становится текущий FEA-пользователь. Для `control` поле
-`forgejo_user_id` запрещено, а создать control-токен может только роль `admin`.
+`r|w|rw|x`. Дополнительно для `action` можно передать `forgejo_pat` — новый
+PAT выбранного пользователя Forgejo (проверяется и сохраняется зашифрованным,
+в ответ не попадает); в `PATCH /api/v1/tokens/{token_id}` `forgejo_pat` также
+разрешён для action-токена (пустое/отсутствующее значение PAT не меняет,
+очистка — через `DELETE .../pat`). Ответ содержит секрет FEA-токена один раз.
+Для `action` требуется `forgejo_user_id`; action-токен может создать любой
+FEA-пользователь, и владельцем становится текущий FEA-пользователь. Для
+`control` поле `forgejo_user_id` и `forgejo_pat` запрещены, а создать
+control-токен может только роль `admin`.
 Отозванный токен остаётся доступным для `PATCH` и перевыпуска: `POST
 .../reissue` без тела сохраняет claims и срок и снова делает токен активным.
 С `{"ttl_minutes": X}` новый срок равен `now + X` минут (обновляются и
@@ -135,10 +143,24 @@ GET    /api/v1/audit                      # admin: последние запис
 и исчезает из списка. В web-UI последнее выбранное значение X для перевыпуска
 сохраняется в `localStorage`.
 
-Cookie Forgejo и хэши паролей/секретов в ответы и аудит не
+Cookie/PAT Forgejo и хэши паролей/секретов в ответы, web-UI, логи и аудит не
 попадают. Cookie при добавлении/обновлении/проверке валидируется веб-маршрутом
 Forgejo `GET /user/settings` (разбор логина из `input name="name"`); в
-`forgejo_mode=api` эти операции недоступны.
+`forgejo_mode=api` cookie-операции недоступны.
+
+PAT хранится у **пользователя Forgejo** (`forgejo_users`) в зашифрованном
+виде AES-GCM с отдельным AAD (`fea-forgejo-pat-v1`) и используется всеми
+action-токенами этого пользователя. `POST /api/v1/forgejo-users/{user_id}/pat`
+принимает `{"pat": "<personal access token>"}` (поле `pat` не возвращается):
+FEA проверяет PAT запросом `GET /api/v1/user` с
+`Authorization: token <PAT>` и сверяет `login` с `forgejo_users.username`;
+невалидный, просроченный или чужой PAT отклоняется с `400 INVALID_REQUEST`,
+текущий сохранённый PAT при этом не меняется. Успешный ответ и DTO
+пользователя Forgejo содержат только `has_pat: bool` и
+`pat_checked_at` (ISO 8601). `DELETE .../pat` идемпотентно очищает PAT.
+При смене логина пользователя Forgejo через обновление cookie старый PAT
+автоматически очищается. Если PAT у пользователя Forgejo не задан, REST API
+использует глобальный `forgejo_token`/`FEA_FORGEJO_TOKEN`, если он настроен.
 
 Пример `POST /api/v1/forgejo-users` (или `.../cookie`): в поле `cookie`
 передаётся значение cookie `session` аккаунта Forgejo, можно с префиксом
@@ -257,16 +279,18 @@ POST   /api/v1/users/{username}/projects/{project_id}/issues/{issue_index}/move
 
 Доступность по `forgejo_mode`:
 
-| Режим | REST API ишуев/комментариев/лейблов | Проекты (web) | Cookie-операции |
-|---|---|---|---|
-| `hybrid` | ✅ | ✅ | ✅ |
-| `api` | ✅ | ❌ (маршруты удалены) | ❌ (маршруты удалены/`400`) |
-| `web` | ❌ (маршруты удалены) | ✅ (внутренний ID ишуя — web `/{owner}/{repo}/issues/{index}/info`) | ✅ |
+| Режим | REST API ишуев/комментариев/лейблов | Проекты (web) | Cookie-операции | PAT (REST API) |
+|---|---|---|---|---|
+| `hybrid` | ✅ | ✅ | ✅ | ✅ |
+| `api` | ✅ | ❌ (маршруты удалены) | ❌ (маршруты удалены/`400`) | ✅ |
+| `web` | ❌ (маршруты удалены) | ✅ (внутренний ID ишуя — web `/{owner}/{repo}/issues/{index}/info`) | ✅ | не используется (REST отключён) |
 
 `GET /api/v1/forgejo-users` (список/чтение метаданных) остаётся доступен во
 всех режимах; добавление/обновление/проверка cookie в `api` недоступны.
 В `web`-режиме action-токены по-прежнему работают для `/api/v1/me` и проектных
-эндпоинтов.
+эндпоинтов. PAT-эндпоинты проверяют токен напрямую через Forgejo
+`GET /api/v1/user` и доступны в `hybrid`/`api` (и технически в `web`, но там
+REST-адаптер отключён и PAT не применяется).
 
 Добавление ишуя в проект:
 

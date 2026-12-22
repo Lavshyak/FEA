@@ -7,7 +7,7 @@
 - **Модуль авторизации** — проверка action-based прав на конкретные ресурсы.
 - **Модуль действий** — описание разрешённых операций и их валидация.
 - **Forgejo-адаптер**:
-  - **API-адаптер** — запросы через официальный REST API Forgejo с PAT бот-аккаунта;
+  - **API-адаптер** — запросы через официальный REST API Forgejo с PAT привязанного пользователя Forgejo (fallback — глобальный `forgejo_token`/`FEA_FORGEJO_TOKEN`);
   - **Web-адаптер** — запросы через веб-сессию Forgejo для операций, которых нет в API.
 - **Web-UI FEA** — управление пользователями Forgejo, токенами и claims;
   работает через `/api/v1`, публикует OpenAPI.
@@ -16,7 +16,8 @@
 - **Хранилище FEA** — SQLite в WAL-режиме: FEA-пользователи, пользователи
   Forgejo, токены, аудит; PostgreSQL — возможное расширение в будущем.
 - **Административный CLI** — выпуск/отзыв токенов, импорт cookie
-  пользователя Forgejo, bootstrap, диагностика.
+  пользователя Forgejo, bootstrap, диагностика. (PAT можно задать через
+  web-UI/control API, без пересоздания контейнера.)
 
 ## Схема
 
@@ -51,9 +52,12 @@
    - проект;
    - колонка;
    - ишуй.
-4. FEA выбирает привязанного пользователя Forgejo (upstream-аккаунт) и сессию.
+4. FEA выбирает привязанного пользователя Forgejo (upstream-аккаунт), его
+   зашифрованный PAT/сессию (для REST API — PAT пользователя, иначе
+   fallback на глобальный токен).
 5. FEA выполняет операцию в Forgejo:
-   - через официальный API, если операция поддерживается;
+   - через официальный API с `Authorization: token <PAT пользователя>`, если
+     операция поддерживается;
    - через web-адаптер с Cookie Jar и same-origin заголовками
      (`Sec-Fetch-Site: same-origin` или совпадающий `Origin`), если операции
      нет в API.
@@ -69,7 +73,16 @@
 
 ## API-адаптер
 
-Предпочтительный путь. Использует официальный REST API Forgejo и PAT бот-аккаунта.
+Предпочтительный путь. Использует официальный REST API Forgejo и PAT
+пользователя Forgejo, привязанного к action-токену (`ctx.forgejo_user_id`).
+PAT хранится в `forgejo_users.pat_ciphertext` в AES-GCM с отдельным AAD
+`fea-forgejo-pat-v1`, задаётся через web-UI/control API
+(`POST/DELETE /api/v1/forgejo-users/{id}/pat` или `forgejo_pat` в
+создании/обновлении action-токена) и проверяется через Forgejo
+`GET /api/v1/user` (логин должен совпадать с `forgejo_users.username`).
+Если у пользователя Forgejo PAT нет, используется глобальный
+`forgejo_token`/`FEA_FORGEJO_TOKEN` (обратная совместимость для CLI/стендов).
+Диагностика пишет только `token_configured` (bool), без значения PAT.
 
 Плюсы:
 - стабильный контракт;
@@ -89,7 +102,8 @@
   add/check`) отключены; REST API ишуев/комментариев/лейблов работает.
 - `web` — REST-маршруты `/api/v1/repos/...` удалены; проектные операции
   работают через web-адаптер, внутренний ID ишуя берётся через web
-  `GET /{owner}/{repo}/issues/{index}/info`.
+  `GET /{owner}/{repo}/issues/{index}/info`; PAT не используется, т.к.
+  REST-адаптер отключён.
 
 ## Web-адаптер
 
@@ -140,6 +154,7 @@ fea_sessions                     # серверный реестр JWT-сесс�
 
 forgejo_users
   id, base_url, username, session_ciphertext,
+  pat_ciphertext, pat_checked_at,
   status, expires_at, created_at, updated_at
 
 tokens
@@ -162,7 +177,9 @@ audit_log
 
 Для 2 ГБ VDS используется SQLite в WAL-режиме. PostgreSQL — возможное
 расширение в будущем (в текущей реализации не поддерживается).
-Ключ шифрования cookie хранится вне БД (env/secret file с правами `600`).
+Ключ шифрования cookie и PAT хранится вне БД (env/secret file с правами
+`600`); для cookie и PAT используются разные AAD (`fea-forgejo-cookie-v1` и
+`fea-forgejo-pat-v1`), поэтому шифротексты не взаимозаменяемы.
 
 ## Конфигурация
 

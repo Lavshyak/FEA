@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FEA — Forgejo Extended API",
-    "description": "\nFEA (**Forgejo Extended API**) — action-based шлюз перед Forgejo для ИИ-агентов\nи автоматизаций, с web-UI и control API для управления токенами.\n\nАгент не получает cookie, пароль или персональный токен Forgejo. Он получает\nсобственный action-токен FEA, в котором явно перечислены разрешённые действия\nи ресурсы. FEA проверяет claims и выполняет операцию от имени заранее\nнастроенного аккаунта Forgejo: через официальный REST API, а для операций,\nкоторых в API ещё нет (проекты/доски Forgejo 17.0.4), — через ограниченный\nweb-адаптер. Проекты поддерживаются как на уровне организации, так и на уровне\nпользователя Forgejo (`/api/v1/users/{username}/projects...`).\n\n## Аутентификация\n\n- **Action API** (`/api/v1/repos/...`, `/api/v1/orgs/.../projects...`,\n  `/api/v1/users/.../projects...`, `/api/v1/me`): `Authorization: Bearer\n  fea_act_<id>_<secret>`.\n- **Control API** (`/api/v1/fea-users`, `/api/v1/forgejo-users`,\n  `/api/v1/tokens`, `/api/v1/audit`): JWT FEA-пользователя (`Authorization:\n  Bearer <JWT>`), control-токен `Authorization: Bearer fea_ctl_<id>_<secret>`\n  или HttpOnly cookie сессии web-UI `fea_session`. Для изменяющих запросов с\n  cookie обязателен заголовок `X-FEA-CSRF` (значение выдаёт `/api/v1/auth/login`\n  и `/api/v1/auth/session`).\n- `/api/v1/healthz`, `/api/v1/auth/login`, `/api/v1/openapi.json` и web-UI\n  доступны без аутентификации.\n\nControl-токены не принимаются в action API, action-токены не принимаются в\ncontrol API. Токены хранятся в БД только как SHA-256-хэш секрета и показываются\nодин раз при выпуске/перевыпуске.\n\n## Права (claims)\n\nПрава выдаются в YAML и проверяются по принципу deny-by-default:\n\n- действия: `issue.*`, `issue.comment.*`, `issue.label.*`, `project.*`;\n- режимы: `r` — чтение, `w` — запись, `rw` — чтение и запись, `x` — запрет\n  (нормализуется в отсутствие claim); у действий только на чтение остаётся\n  только `r` (`rw` → `r`, `w` отбрасывается), у действий только на запись —\n  только `w` (`rw` → `w`, `r` отбрасывается);\n- обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;\n- явные allowlist'ы ресурсов `repos: [\"Owner/repo\", \"Owner/*\"]` и\n  `projects: [\"Owner/1\", \"Owner/ProjectName\"]`: пустой или отсутствующий\n  список не разрешает ни один репозиторий/проект соответственно; шаблоны без\n  `/` (голые имена/ID) отклоняются при валидации claims;\n- карточки на доске и в списке ишуев проекта дополнительно фильтруются по\n  allowlist `repos`; право на проект не раскрывает карточки репозиториев вне\n  `repos`.\n\n## Режимы Forgejo (`forgejo_mode`)\n\n- `hybrid` — REST API и web-адаптер (проекты) доступны;\n- `api` — web-адаптер и cookie-операции отключены, проектные эндпоинты\n  недоступны;\n- `web` — только web-адаптер: проектные операции работают, REST-эндпоинты\n  ишуев/комментариев/лейблов отключены.\n\n## Rate limit и лимит тела\n\n- `POST /api/v1/auth/login` ограничивается по IP+username и отдельно по IP;\n  control API (JWT/cookie/control token) — по IP и пользователю/токену;\n  action API — по токену и IP. При превышении возвращается `429 RATE_LIMITED`\n  с заголовком `Retry-After`. `X-Forwarded-For` не учитывается.\n- Лимит `max_body_bytes` применяется к фактически прочитанным байтам тела,\n  включая `Transfer-Encoding: chunked`; некорректный `Content-Length` даёт\n  `400`.\n\n## Роли FEA-пользователей\n\n- `admin`: управляет пользователями FEA, любыми токенами (включая\n  control-токены), смотрит аудит.\n- `user`: управляет пользователями Forgejo (добавляет по cookie, обновляет\n  cookie, проверяет сессию), видит список пользователей Forgejo, создаёт\n  action-токены и видит/обслуживает только свои токены; чужие токены скрыты,\n  control-токены создаёт только администратор. Менять claims и привязку к\n  Forgejo у существующего токена может только администратор.\n\n## Формат ошибок\n\nОшибки всегда возвращаются в едином виде:\n\n```json\n{\"error\": {\"code\": \"PERMISSION_DENIED\", \"message\": \"...\"}}\n```\n\nОсновные коды: `INVALID_REQUEST`, `UNAUTHENTICATED`, `PERMISSION_DENIED`,\n`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `PASSWORD_CHANGE_REQUIRED`,\n`UPSTREAM_ERROR`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_SESSION_EXPIRED`.\n\n## DTO и безопасность\n\nОтветы формируются по allowlist: сырые поля Forgejo (внутренние ID,\n`repository`, `original_author`, `assets` и т.п.) наружу не отдаются.\nCookie Forgejo и пароли FEA-пользователей хранятся только в защищённом виде и\nникогда не возвращаются API. Каждый запрос пишется в аудит-лог без секретов.\n\nПодробная документация: `README.md` и каталог `docs/` репозитория.\n",
-    "version": "0.2.4"
+    "description": "\nFEA (**Forgejo Extended API**) — action-based шлюз перед Forgejo для ИИ-агентов\nи автоматизаций, с web-UI и control API для управления токенами.\n\nАгент не получает cookie, пароль или персональный токен Forgejo. Он получает\nсобственный action-токен FEA, в котором явно перечислены разрешённые действия\nи ресурсы. FEA проверяет claims и выполняет операцию от имени заранее\nнастроенного аккаунта Forgejo: через официальный REST API, а для операций,\nкоторых в API ещё нет (проекты/доски Forgejo 17.0.4), — через ограниченный\nweb-адаптер. Проекты поддерживаются как на уровне организации, так и на уровне\nпользователя Forgejo (`/api/v1/users/{username}/projects...`).\n\n## Аутентификация\n\n- **Action API** (`/api/v1/repos/...`, `/api/v1/orgs/.../projects...`,\n  `/api/v1/users/.../projects...`, `/api/v1/me`): `Authorization: Bearer\n  fea_act_<id>_<secret>`.\n- **Control API** (`/api/v1/fea-users`, `/api/v1/forgejo-users`,\n  `/api/v1/tokens`, `/api/v1/audit`): JWT FEA-пользователя (`Authorization:\n  Bearer <JWT>`), control-токен `Authorization: Bearer fea_ctl_<id>_<secret>`\n  или HttpOnly cookie сессии web-UI `fea_session`. Для изменяющих запросов с\n  cookie обязателен заголовок `X-FEA-CSRF` (значение выдаёт `/api/v1/auth/login`\n  и `/api/v1/auth/session`).\n- `/api/v1/healthz`, `/api/v1/auth/login`, `/api/v1/openapi.json` и web-UI\n  доступны без аутентификации.\n\nControl-токены не принимаются в action API, action-токены не принимаются в\ncontrol API. Токены хранятся в БД только как SHA-256-хэш секрета и показываются\nодин раз при выпуске/перевыпуске.\n\n## Права (claims)\n\nПрава выдаются в YAML и проверяются по принципу deny-by-default:\n\n- действия: `issue.*`, `issue.comment.*`, `issue.label.*`, `project.*`;\n- режимы: `r` — чтение, `w` — запись, `rw` — чтение и запись, `x` — запрет\n  (нормализуется в отсутствие claim); у действий только на чтение остаётся\n  только `r` (`rw` → `r`, `w` отбрасывается), у действий только на запись —\n  только `w` (`rw` → `w`, `r` отбрасывается);\n- обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;\n- явные allowlist'ы ресурсов `repos: [\"Owner/repo\", \"Owner/*\"]` и\n  `projects: [\"Owner/1\", \"Owner/ProjectName\"]`: пустой или отсутствующий\n  список не разрешает ни один репозиторий/проект соответственно; шаблоны без\n  `/` (голые имена/ID) отклоняются при валидации claims;\n- карточки на доске и в списке ишуев проекта дополнительно фильтруются по\n  allowlist `repos`; право на проект не раскрывает карточки репозиториев вне\n  `repos`.\n\n## Режимы Forgejo (`forgejo_mode`)\n\n- `hybrid` — REST API и web-адаптер (проекты) доступны;\n- `api` — web-адаптер и cookie-операции отключены, проектные эндпоинты\n  недоступны;\n- `web` — только web-адаптер: проектные операции работают, REST-эндпоинты\n  ишуев/комментариев/лейблов отключены.\n\n## Rate limit и лимит тела\n\n- `POST /api/v1/auth/login` ограничивается по IP+username и отдельно по IP;\n  control API (JWT/cookie/control token) — по IP и пользователю/токену;\n  action API — по токену и IP. При превышении возвращается `429 RATE_LIMITED`\n  с заголовком `Retry-After`. `X-Forwarded-For` не учитывается.\n- Лимит `max_body_bytes` применяется к фактически прочитанным байтам тела,\n  включая `Transfer-Encoding: chunked`; некорректный `Content-Length` даёт\n  `400`.\n\n## Роли FEA-пользователей\n\n- `admin`: управляет пользователями FEA, любыми токенами (включая\n  control-токены), смотрит аудит.\n- `user`: управляет пользователями Forgejo (добавляет по cookie, обновляет\n  cookie, проверяет сессию, задаёт/очищает PAT), видит список пользователей\n  Forgejo, создаёт action-токены и видит/обслуживает только свои токены; чужие\n  токены скрыты, control-токены создаёт только администратор. Менять claims и\n  привязку к Forgejo у существующего токена может только администратор.\n\n## Формат ошибок\n\nОшибки всегда возвращаются в едином виде:\n\n```json\n{\"error\": {\"code\": \"PERMISSION_DENIED\", \"message\": \"...\"}}\n```\n\nОсновные коды: `INVALID_REQUEST`, `UNAUTHENTICATED`, `PERMISSION_DENIED`,\n`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `PASSWORD_CHANGE_REQUIRED`,\n`UPSTREAM_ERROR`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_SESSION_EXPIRED`.\n\n## DTO и безопасность\n\nОтветы формируются по allowlist: сырые поля Forgejo (внутренние ID,\n`repository`, `original_author`, `assets` и т.п.) наружу не отдаются.\nCookie и PAT Forgejo, а также пароли FEA-пользователей хранятся только в\nзащищённом виде (AES-GCM с раздельными AAD) и никогда не возвращаются API,\nweb-UI, в логи или аудит. PAT можно задать в web-UI (у пользователя Forgejo\nили при создании/редактировании action-токена); при отсутствии PAT\nиспользуется глобальный `forgejo_token`/`FEA_FORGEJO_TOKEN`. Каждый запрос\nпишется в аудит-лог без секретов.\n\nПодробная документация: `README.md` и каталог `docs/` репозитория.\n",
+    "version": "0.2.6"
   },
   "servers": [
     {
@@ -2201,6 +2201,322 @@
         ]
       }
     },
+    "/api/v1/forgejo-users/{user_id}/pat": {
+      "post": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Задать или обновить PAT пользователя Forgejo",
+        "description": "Проверяет PAT запросом к Forgejo `GET /api/v1/user` с `Authorization: token <PAT>` и сверяет логин с логином пользователя Forgejo. PAT хранится только в зашифрованном виде (AES-GCM, отдельный AAD) и никогда не возвращается в ответах, web-UI, логах и аудите. Доступно всем FEA-пользователям.",
+        "operationId": "set_forgejo_user_pat_api_v1_forgejo_users__user_id__pat_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgejoPatIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgejoUserOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или параметры.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Токен отсутствует или недействителен.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (claims или scope).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Тело запроса больше лимита.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Внутренняя ошибка FEA.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Ошибка Forgejo или результат не подтверждён.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Forgejo недоступен или upstream-сессия истекла.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          },
+          {
+            "FeaJWT": []
+          },
+          {
+            "ControlToken": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Очистить PAT пользователя Forgejo",
+        "description": "Удаляет сохранённый PAT (идемпотентно). После очистки REST API использует fallback `forgejo_token`/`FEA_FORGEJO_TOKEN`, если он задан. Секрет не возвращается.",
+        "operationId": "clear_forgejo_user_pat_api_v1_forgejo_users__user_id__pat_delete",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgejoUserOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или параметры.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Токен отсутствует или недействителен.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (claims или scope).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Тело запроса больше лимита.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Внутренняя ошибка FEA.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Ошибка Forgejo или результат не подтверждён.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Forgejo недоступен или upstream-сессия истекла.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          },
+          {
+            "FeaJWT": []
+          },
+          {
+            "ControlToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/tokens": {
       "get": {
         "tags": [
@@ -2387,7 +2703,7 @@
           "control"
         ],
         "summary": "Выпустить токен",
-        "description": "Создаёт action-токен (требует `forgejo_user_id`) или control-токен текущего FEA-пользователя. Action-токен может выпускать любой FEA-пользователь (владельцем становится текущий пользователь); control-токен — только роль `admin`. Claims передаются как `claims_yaml` или `claims` (JSON-объект). Полный секрет возвращается один раз.",
+        "description": "Создаёт action-токен (требует `forgejo_user_id`) или control-токен текущего FEA-пользователя. Action-токен может выпускать любой FEA-пользователь (владельцем становится текущий пользователь); control-токен — только роль `admin`. Claims передаются как `claims_yaml` или `claims` (JSON-объект). Для action-токена можно передать `forgejo_pat`: он проверится и сохранится у выбранного пользователя Forgejo. Полный секрет токена возвращается один раз.",
         "operationId": "create_token_api_v1_tokens_post",
         "requestBody": {
           "required": true,
@@ -2845,7 +3161,7 @@
           "control"
         ],
         "summary": "Изменить токен",
-        "description": "Меняет имя/описание; admin также может изменить claims, срок и привязку к пользователю Forgejo. Секрет при этом не меняется — для нового секрета используйте `POST .../reissue`.",
+        "description": "Меняет имя/описание; admin также может изменить claims, срок и привязку к пользователю Forgejo. Для action-токена можно передать `forgejo_pat`, чтобы проверить и заменить PAT пользователя Forgejo. Секрет токена при этом не меняется — для нового секрета используйте `POST .../reissue`.",
         "operationId": "update_token_api_v1_tokens__token_id__patch",
         "parameters": [
           {
@@ -9101,6 +9417,22 @@
         ],
         "title": "ForgejoCredentialsIn"
       },
+      "ForgejoPatIn": {
+        "properties": {
+          "pat": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Pat",
+            "description": "Personal access token пользователя Forgejo (не возвращается API)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "pat"
+        ],
+        "title": "ForgejoPatIn"
+      },
       "ForgejoUserListOut": {
         "properties": {
           "items": {
@@ -9151,6 +9483,24 @@
             "title": "Expires At",
             "description": "Срок сессии, если известен."
           },
+          "has_pat": {
+            "type": "boolean",
+            "title": "Has Pat",
+            "description": "Задан ли зашифрованный PAT для REST API (сам PAT не возвращается).",
+            "default": false
+          },
+          "pat_checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pat Checked At",
+            "description": "Когда PAT последний раз успешно проверен (ISO 8601)."
+          },
           "created_at": {
             "type": "string",
             "title": "Created At",
@@ -9159,7 +9509,7 @@
           "updated_at": {
             "type": "string",
             "title": "Updated At",
-            "description": "Дата обновления сессии (ISO 8601)."
+            "description": "Дата обновления (ISO 8601)."
           }
         },
         "type": "object",
@@ -10273,6 +10623,20 @@
               }
             ],
             "title": "Claims"
+          },
+          "forgejo_pat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forgejo Pat",
+            "description": "Необязательный PAT выбранного пользователя Forgejo: проверяется через `GET /api/v1/user` и сохраняется зашифрованным. Не возвращается в ответах, UI и аудите."
           }
         },
         "type": "object",
@@ -10751,6 +11115,20 @@
               }
             ],
             "title": "Claims"
+          },
+          "forgejo_pat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forgejo Pat",
+            "description": "Необязательный новый PAT пользователя Forgejo токена: проверяется и сохраняется зашифрованным. Пустое/отсутствующее значение PAT не меняет; для очистки используйте DELETE `/forgejo-users/{id}/pat`."
           }
         },
         "type": "object",
@@ -10873,7 +11251,7 @@
     },
     {
       "name": "control",
-      "description": "Control API: FEA-пользователи, пользователи Forgejo (cookie), action/control-токены, валидация YAML claims и аудит. Недоступно для action-токенов. Для cookie-сессии изменяющие запросы требуют `X-FEA-CSRF`."
+      "description": "Control API: FEA-пользователи, пользователи Forgejo (cookie, PAT), action/control-токены, валидация YAML claims и аудит. Недоступно для action-токенов. Для cookie-сессии изменяющие запросы требуют `X-FEA-CSRF`."
     },
     {
       "name": "issues",

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from fea import __version__
 from fea.app import create_app
 from fea.claims import ACTION_KINDS
 from fea.config import Settings, normalize_root_path
@@ -1458,6 +1459,11 @@ class TestWebUIAndOpenAPI(ControlTestBase):
         self.assertIn('/static/app.css', html)
         self.assertIn("Пользователи FEA", html)
         self.assertIn("Пользователь Forgejo", html)
+        self.assertIn(f'id="app-version"', html)
+        self.assertIn(f">v{__version__}<", html)
+        self.assertNotIn("__FEA_VERSION__", html)
+        app_view = html[html.index('id="app-view"'):]
+        self.assertIn(f">v{__version__}<", app_view)
         self.assertNotIn("__FEA_CLAIM_KINDS__", html)
         self.assertIn('<script id="claim-kinds" type="application/json">', html)
         kinds_match = re.search(

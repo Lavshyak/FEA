@@ -3,7 +3,7 @@ root_path: ""                 # публичный URL-префикс, напр�
 db_path: ./fea.db
 
 forgejo_base_url: http://127.0.0.1:3000   # без /api/v1; можно с префиксом: https://host/forgejo
-forgejo_token: "<PAT бот-аккаунта Forgejo>"
+forgejo_token: "<PAT бот-аккаунта Forgejo>"  # fallback; PAT можно задать в web-UI
 forgejo_version: "17.0.4"
 forgejo_mode: hybrid          # api | web | hybrid
 

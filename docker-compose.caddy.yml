@@ -8,9 +8,9 @@ services:
       context: .
       dockerfile: Dockerfile
       tags:
-        - fea:0.2.4
+        - fea:0.2.6
         - fea:latest
-    image: fea:0.2.4
+    image: fea:0.2.6
     container_name: fea
     restart: unless-stopped
     expose:

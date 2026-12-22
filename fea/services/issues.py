@@ -88,7 +88,9 @@ def list_issues(
             raise invalid_request("type must be issues or pulls")
         params["type"] = issue_type
 
-    raw_items = state.api.list_issues(owner, repo, params)
+    raw_items = state.api.list_issues(
+        owner, repo, params, forgejo_user_id=ctx.forgejo_user_id
+    )
     return {
         "items": [issue_dto(item) for item in raw_items if isinstance(item, dict)],
         "page": page,
@@ -104,7 +106,9 @@ def get_issue(
     require_repo(ctx, owner, repo)
     if index < 1:
         raise invalid_request("index must be >= 1")
-    return issue_dto(state.api.get_issue(owner, repo, index))
+    return issue_dto(state.api.get_issue(
+        owner, repo, index, forgejo_user_id=ctx.forgejo_user_id
+    ))
 
 
 def create_issue(
@@ -118,17 +122,26 @@ def create_issue(
         value = getattr(payload, field)
         if value is not None:
             body[field] = value
-    raw = state.api.create_issue(owner, repo, body)
+    raw = state.api.create_issue(
+        owner, repo, body, forgejo_user_id=ctx.forgejo_user_id
+    )
     return issue_dto(raw)
 
 
 def _apply_labels(
-    state: AppState, owner: str, repo: str, index: int, labels: list[Any]
+    state: AppState,
+    ctx: TokenContext,
+    owner: str,
+    repo: str,
+    index: int,
+    labels: list[Any],
 ) -> None:
     for label in labels:
         if not isinstance(label, (int, str)) or (isinstance(label, int) and label <= 0):
             raise invalid_request("labels must be label IDs or names")
-    state.api.replace_issue_labels(owner, repo, index, labels)
+    state.api.replace_issue_labels(
+        owner, repo, index, labels, forgejo_user_id=ctx.forgejo_user_id
+    )
 
 
 def update_issue(
@@ -163,12 +176,18 @@ def update_issue(
 
     result: dict[str, Any] | None = None
     if fields:
-        result = state.api.update_issue(owner, repo, index, fields)
+        result = state.api.update_issue(
+            owner, repo, index, fields, forgejo_user_id=ctx.forgejo_user_id
+        )
     if labels is not None:
-        _apply_labels(state, owner, repo, index, labels)
-        result = state.api.get_issue(owner, repo, index)
+        _apply_labels(state, ctx, owner, repo, index, labels)
+        result = state.api.get_issue(
+        owner, repo, index, forgejo_user_id=ctx.forgejo_user_id
+    )
     if result is None:
-        result = state.api.get_issue(owner, repo, index)
+        result = state.api.get_issue(
+        owner, repo, index, forgejo_user_id=ctx.forgejo_user_id
+    )
     return issue_dto(result)
 
 
@@ -180,7 +199,9 @@ def delete_issue(
     require_repo(ctx, owner, repo)
     if index < 1:
         raise invalid_request("index must be >= 1")
-    state.api.delete_issue(owner, repo, index)
+    state.api.delete_issue(
+        owner, repo, index, forgejo_user_id=ctx.forgejo_user_id
+    )
 
 
 # ---- comments ----------------------------------------------------------
@@ -202,7 +223,9 @@ def list_comments(
     if index < 1:
         raise invalid_request("index must be >= 1")
     params = _page_params(page, limit)
-    raw_items = state.api.list_comments(owner, repo, index, params)
+    raw_items = state.api.list_comments(
+        owner, repo, index, params, forgejo_user_id=ctx.forgejo_user_id
+    )
     return {
         "items": [comment_dto(c) for c in raw_items if isinstance(c, dict)],
         "page": page,
@@ -223,7 +246,9 @@ def create_comment(
     require_repo(ctx, owner, repo)
     if index < 1:
         raise invalid_request("index must be >= 1")
-    raw = state.api.create_comment(owner, repo, index, payload.body)
+    raw = state.api.create_comment(
+        owner, repo, index, payload.body, forgejo_user_id=ctx.forgejo_user_id
+    )
     return comment_dto(raw)
 
 
@@ -236,9 +261,16 @@ def _comment_belongs_to_issue(raw: dict[str, Any], index: int) -> bool:
 
 
 def _get_comment_for_issue(
-    state: AppState, owner: str, repo: str, index: int, comment_id: int
+    state: AppState,
+    ctx: TokenContext,
+    owner: str,
+    repo: str,
+    index: int,
+    comment_id: int,
 ) -> dict[str, Any]:
-    raw = state.api.get_comment(owner, repo, comment_id)
+    raw = state.api.get_comment(
+        owner, repo, comment_id, forgejo_user_id=ctx.forgejo_user_id
+    )
     if not _comment_belongs_to_issue(raw, index):
         raise not_found("Comment not found")
     return raw
@@ -256,8 +288,10 @@ def update_comment(
     owner, repo = _repo(owner, repo)
     require_claim(ctx, "issue.comment.update", "write")
     require_repo(ctx, owner, repo)
-    _get_comment_for_issue(state, owner, repo, index, comment_id)
-    raw = state.api.update_comment(owner, repo, comment_id, payload.body)
+    _get_comment_for_issue(state, ctx, owner, repo, index, comment_id)
+    raw = state.api.update_comment(
+        owner, repo, comment_id, payload.body, forgejo_user_id=ctx.forgejo_user_id
+    )
     return comment_dto(raw)
 
 
@@ -272,8 +306,10 @@ def delete_comment(
     owner, repo = _repo(owner, repo)
     require_claim(ctx, "issue.comment.delete", "write")
     require_repo(ctx, owner, repo)
-    _get_comment_for_issue(state, owner, repo, index, comment_id)
-    state.api.delete_comment(owner, repo, comment_id)
+    _get_comment_for_issue(state, ctx, owner, repo, index, comment_id)
+    state.api.delete_comment(
+        owner, repo, comment_id, forgejo_user_id=ctx.forgejo_user_id
+    )
 
 
 # ---- labels ------------------------------------------------------------
@@ -285,7 +321,9 @@ def list_labels(
     owner, repo = _repo(owner, repo)
     require_any_claim(ctx, ("issue.label.read", "issue.read"), "read")
     require_repo(ctx, owner, repo)
-    raw = state.api.list_labels(owner, repo)
+    raw = state.api.list_labels(
+        owner, repo, forgejo_user_id=ctx.forgejo_user_id
+    )
     return {"items": [label_dto(l) for l in raw if isinstance(l, dict)]}
 
 
@@ -302,8 +340,10 @@ def replace_labels(
     require_repo(ctx, owner, repo)
     if index < 1:
         raise invalid_request("index must be >= 1")
-    _apply_labels(state, owner, repo, index, payload.labels)
-    raw = state.api.get_issue(owner, repo, index)
+    _apply_labels(state, ctx, owner, repo, index, payload.labels)
+    raw = state.api.get_issue(
+        owner, repo, index, forgejo_user_id=ctx.forgejo_user_id
+    )
     return issue_dto(raw)
 
 
@@ -323,8 +363,12 @@ def add_labels(
     for label in payload.labels:
         if not isinstance(label, (int, str)) or (isinstance(label, int) and label <= 0):
             raise invalid_request("labels must be label IDs or names")
-    state.api.add_issue_labels(owner, repo, index, payload.labels)
-    raw = state.api.get_issue(owner, repo, index)
+    state.api.add_issue_labels(
+        owner, repo, index, payload.labels, forgejo_user_id=ctx.forgejo_user_id
+    )
+    raw = state.api.get_issue(
+        owner, repo, index, forgejo_user_id=ctx.forgejo_user_id
+    )
     return issue_dto(raw)
 
 
@@ -341,6 +385,10 @@ def remove_label(
     require_repo(ctx, owner, repo)
     if index < 1 or label_id < 1:
         raise invalid_request("Invalid issue or label id")
-    state.api.remove_issue_label(owner, repo, index, label_id)
-    raw = state.api.get_issue(owner, repo, index)
+    state.api.remove_issue_label(
+        owner, repo, index, label_id, forgejo_user_id=ctx.forgejo_user_id
+    )
+    raw = state.api.get_issue(
+        owner, repo, index, forgejo_user_id=ctx.forgejo_user_id
+    )
     return issue_dto(raw)

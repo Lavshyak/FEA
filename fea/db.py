@@ -64,6 +64,8 @@ class Database:
                     base_url TEXT NOT NULL,
                     username TEXT NOT NULL,
                     session_ciphertext TEXT NOT NULL,
+                    pat_ciphertext TEXT,
+                    pat_checked_at TEXT,
                     status TEXT NOT NULL DEFAULT 'active',
                     expires_at TEXT,
                     created_at TEXT NOT NULL,
@@ -129,6 +131,18 @@ class Database:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_tokens_owner_user ON tokens(owner_user_id)"
             )
+            forgejo_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(forgejo_users)").fetchall()
+            }
+            if "pat_ciphertext" not in forgejo_columns:
+                conn.execute(
+                    "ALTER TABLE forgejo_users ADD COLUMN pat_ciphertext TEXT"
+                )
+            if "pat_checked_at" not in forgejo_columns:
+                conn.execute(
+                    "ALTER TABLE forgejo_users ADD COLUMN pat_checked_at TEXT"
+                )
             conn.commit()
         finally:
             if self.path != ":memory:":
@@ -510,13 +524,67 @@ class Database:
         now = iso(utcnow())
         conn = self._connect()
         try:
+            existing = conn.execute(
+                "SELECT username FROM forgejo_users WHERE id = ?", (user_id,)
+            ).fetchone()
+            username_changed = (
+                existing is None
+                or str(existing["username"]).lower() != username.lower()
+            )
+            if username_changed:
+                conn.execute(
+                    """
+                    UPDATE forgejo_users
+                    SET username = ?, session_ciphertext = ?, status = 'active',
+                        pat_ciphertext = NULL, pat_checked_at = NULL, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (username, session_ciphertext, now, user_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE forgejo_users
+                    SET username = ?, session_ciphertext = ?, status = 'active', updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (username, session_ciphertext, now, user_id),
+                )
+            conn.commit()
+        finally:
+            if self.path != ":memory:":
+                conn.close()
+
+    def update_forgejo_pat(
+        self, user_id: int, pat_ciphertext: str, checked_at: str | None = None
+    ) -> None:
+        now = iso(utcnow())
+        conn = self._connect()
+        try:
             conn.execute(
                 """
                 UPDATE forgejo_users
-                SET username = ?, session_ciphertext = ?, status = 'active', updated_at = ?
+                SET pat_ciphertext = ?, pat_checked_at = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (username, session_ciphertext, now, user_id),
+                (pat_ciphertext, checked_at or now, now, user_id),
+            )
+            conn.commit()
+        finally:
+            if self.path != ":memory:":
+                conn.close()
+
+    def clear_forgejo_pat(self, user_id: int) -> None:
+        now = iso(utcnow())
+        conn = self._connect()
+        try:
+            conn.execute(
+                """
+                UPDATE forgejo_users
+                SET pat_ciphertext = NULL, pat_checked_at = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (now, user_id),
             )
             conn.commit()
         finally:

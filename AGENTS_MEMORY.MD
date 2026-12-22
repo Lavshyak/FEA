@@ -1,6 +1,6 @@
 # AGENTS_MEMORY
 
-FEA **v0.2** (`0.2.4`) — action-based gateway in front of Forgejo 17.0.4 on Python/FastAPI + SQLite. This file stores only non-trivial facts and gotchas hard to recover from code. Do not add edit history/dates here; current limitations are in `README.md` ("Статус"), fixed findings in `docs/findings.md`, browser route catalog in `docs/forgejo-browser-api.md`.
+FEA **v0.2** (`0.2.6`) — action-based gateway in front of Forgejo 17.0.4 on Python/FastAPI + SQLite. This file stores only non-trivial facts and gotchas hard to recover from code. Do not add edit history/dates here; current limitations are in `README.md` ("Статус"), fixed findings in `docs/findings.md`, browser route catalog in `docs/forgejo-browser-api.md`.
 
 General Forgejo 17.0.4 facts for this repo live in `AGENTS_MEMORY_GLOBAL_IN_PROJECT/forgejo-17.0.4.md` (token scopes, cross-origin/cookies, projects/browser routes, internal issue IDs).
 
@@ -13,7 +13,7 @@ General Forgejo 17.0.4 facts for this repo live in `AGENTS_MEMORY_GLOBAL_IN_PROJ
     python3 -m unittest discover -s tests -v
   ```
 
-  Requires running Forgejo (`127.0.0.1:3002`) and FEA (`127.0.0.1:18088`); restart the FEA process after code edits. Without the stand, plain `python3 -m unittest discover -s tests` gives 92 tests, OK (13 skipped) — not a full live check. `FEA_E2E_ISOLATED=0` disables isolated rate-limit/`forgejo_mode` checks. Verified on the local disposable stand (Forgejo 17.0.4 + FEA): full run gives 92 tests, OK, 0 skipped.
+  Requires running Forgejo (`127.0.0.1:3002`) and FEA (`127.0.0.1:18088`); restart the FEA process after code edits. Without the stand, plain `python3 -m unittest discover -s tests` gives 102 tests, OK (13 skipped) — not a full live check. `FEA_E2E_ISOLATED=0` disables isolated rate-limit/`forgejo_mode` checks. Verified on the local disposable stand (Forgejo 17.0.4 + FEA): full run gives 102 tests, OK, 0 skipped.
 - After changing descriptions/schemas in `fea/app.py` or `fea/schemas.py`, regenerate `docs/openapi.json`: `python3 -m fea openapi --output docs/openapi.json`. `test_openapi_artifact_is_committed_and_current` checks the artifact.
 - `--config` for the CLI goes before the subcommand: `python3 -m fea --config ... serve`.
 - При изменениях проекта поднимать версию (patch, если не оговорено иное) и синхронно обновлять `docker-compose.yml`, `docker-compose.caddy.yml` (`image` и `build.tags`: версия + `fea:latest`), `fea/__init__.py`, `pyproject.toml`, затем `python3 -m fea openapi --output docs/openapi.json` (версия попадает в OpenAPI).
@@ -68,6 +68,8 @@ General Forgejo 17.0.4 facts for this repo live in `AGENTS_MEMORY_GLOBAL_IN_PROJ
 - `verify_cookie` goes through web `/user/settings`, not API.
 
 ## Storage, CLI, config
+
+- Per-user Forgejo PAT (v0.2.5): stored encrypted in `forgejo_users.pat_ciphertext` (AES-GCM, AAD `fea-forgejo-pat-v1`, separate from cookie AAD) with `pat_checked_at`; validated via `GET /api/v1/user` with `Authorization: token <PAT>` and login must equal `forgejo_users.username`; cleared on username change via cookie. REST API resolves PAT by `ctx.forgejo_user_id`, falls back to global `forgejo_token`/`FEA_FORGEJO_TOKEN`. Control API: `POST/DELETE /api/v1/forgejo-users/{id}/pat`, optional `forgejo_pat` in token create/update; PAT is never returned (only `has_pat`/`pat_checked_at`). Available in `hybrid`/`api`; in `web` REST is off so PAT is unused. Tests: `tests/test_pat.py`.
 
 - SQLite WAL, tables: `fea_users`, `fea_sessions`, `forgejo_users`, `tokens`, `audit_log`. `tokens.kind` is `action`/`control`; `owner` is a string label, `owner_user_id` references `fea_users.id`; `forgejo_user_id` only for action. `fea_users` has `status` (`active`/`disabled`) and `must_change_password`; `forgejo_users` has `base_url`, `session_ciphertext`, `status`, `expires_at`. Cookie is AES-GCM encrypted; encryption key stored separately (file/env, mode `600`).
 - `fea/cli.py`: `keygen`, `serve`, `openapi`, `fj-user add/list/check`, `fea-user create/list/reset-password`, `token create/list/revoke/reissue/delete`, `audit list`. `token create --kind action` requires `--forgejo-user <id>` (and allows `--owner`); `--kind control` requires `--fea-user <id>` and admin role. Rights are passed via `--claims-file` or `--claims-stdin`.

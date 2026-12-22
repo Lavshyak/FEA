@@ -9,7 +9,13 @@ import yaml
 from ..auth import AppState, FEAUserContext
 from ..authz import validate_name
 from ..claims import parse_claims
-from ..crypto import build_token, encrypt_json, generate_secret, hash_secret
+from ..crypto import (
+    build_token,
+    encrypt_json,
+    encrypt_pat,
+    generate_secret,
+    hash_secret,
+)
 from ..db import iso, parse_iso, utcnow
 from ..errors import (
     FEAError,
@@ -19,6 +25,7 @@ from ..errors import (
     permission_denied,
     unauthenticated,
 )
+from ..forgejo.client import PatValidationError, verify_pat
 from ..forgejo.web import (
     CookieValidationError,
     parse_cookie_header,
@@ -35,6 +42,7 @@ from ..schemas import (
     FeaUserCreate,
     FeaUserUpdate,
     ForgejoCredentialsIn,
+    ForgejoPatIn,
     LoginRequest,
     PasswordChangeRequest,
     TokenCreate,
@@ -277,9 +285,34 @@ def _forgejo_user_dto(row: dict[str, Any]) -> dict[str, Any]:
         "username": row["username"],
         "status": row["status"],
         "expires_at": row.get("expires_at"),
+        "has_pat": bool(row.get("pat_ciphertext")),
+        "pat_checked_at": row.get("pat_checked_at"),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
+
+
+def _validated_pat(state: AppState, pat: str, expected_username: str) -> str:
+    """Validate a PAT against Forgejo and return its encrypted form."""
+    value = (pat or "").strip()
+    if not value:
+        raise invalid_request("PAT is required")
+    try:
+        login = verify_pat(
+            state.settings.forgejo_base_url,
+            value,
+            timeout=state.settings.request_timeout,
+            max_response_bytes=state.settings.max_response_bytes,
+        )
+    except PatValidationError as exc:
+        raise invalid_request(f"PAT validation failed: {exc}") from exc
+    if login.lower() != expected_username.lower():
+        raise invalid_request("PAT belongs to a different Forgejo user")
+    try:
+        ciphertext = encrypt_pat(state.settings.cookie_key_bytes(), value)
+    except Exception as exc:
+        raise invalid_request("Failed to store PAT") from exc
+    return ciphertext
 
 
 def _validated_cookie(
@@ -350,6 +383,30 @@ def update_forgejo_user_cookie(
     login, updated = _validated_cookie(state, payload)
     ciphertext = encrypt_json(state.settings.cookie_key_bytes(), updated)
     state.db.update_forgejo_credentials(user_id, login, ciphertext)
+    return _forgejo_user_dto(state.db.get_forgejo_user(user_id) or target)
+
+
+def set_forgejo_user_pat(
+    state: AppState,
+    ctx: FEAUserContext,
+    user_id: int,
+    payload: ForgejoPatIn,
+) -> dict[str, Any]:
+    target = state.db.get_forgejo_user(user_id)
+    if target is None:
+        raise not_found("Forgejo user not found")
+    ciphertext = _validated_pat(state, payload.pat, str(target["username"]))
+    state.db.update_forgejo_pat(user_id, ciphertext, iso(utcnow()))
+    return _forgejo_user_dto(state.db.get_forgejo_user(user_id) or target)
+
+
+def clear_forgejo_user_pat(
+    state: AppState, ctx: FEAUserContext, user_id: int
+) -> dict[str, Any]:
+    target = state.db.get_forgejo_user(user_id)
+    if target is None:
+        raise not_found("Forgejo user not found")
+    state.db.clear_forgejo_pat(user_id)
     return _forgejo_user_dto(state.db.get_forgejo_user(user_id) or target)
 
 
@@ -507,6 +564,16 @@ def create_token(
         if payload.forgejo_user_id is not None:
             raise invalid_request("forgejo_user_id is not allowed for control token")
         forgejo_user_id = None
+    pat_ciphertext: str | None = None
+    if payload.forgejo_pat is not None:
+        if payload.kind != "action" or forgejo_user_id is None:
+            raise invalid_request("forgejo_pat is not allowed for control token")
+        fj_row = state.db.get_forgejo_user(forgejo_user_id)
+        if fj_row is None:
+            raise not_found("Forgejo user not found")
+        pat_ciphertext = _validated_pat(
+            state, payload.forgejo_pat, str(fj_row["username"])
+        )
     row = state.db.create_token(
         kind=payload.kind,
         name=name,
@@ -521,6 +588,10 @@ def create_token(
     secret = generate_secret()
     prefix = f"fea_{'act' if payload.kind == 'action' else 'ctl'}_{token_id}_"
     state.db.set_token_secret(token_id, prefix, hash_secret(secret))
+    if pat_ciphertext is not None and forgejo_user_id is not None:
+        state.db.update_forgejo_pat(
+            forgejo_user_id, pat_ciphertext, iso(utcnow())
+        )
     token = build_token(payload.kind, token_id, secret)
     fresh = state.db.get_token(token_id) or row
     return {**_token_dto(state, fresh), "token": token}
@@ -559,6 +630,19 @@ def update_token(
             update_forgejo_user = True
         elif forgejo_user_id is not None:
             raise invalid_request("forgejo_user_id is not allowed for control token")
+    pat_ciphertext: str | None = None
+    pat_target_id = (
+        forgejo_user_id if update_forgejo_user else row.get("forgejo_user_id")
+    )
+    if "forgejo_pat" in fields and fields.get("forgejo_pat") is not None:
+        if row["kind"] != "action" or pat_target_id is None:
+            raise invalid_request("forgejo_pat is not allowed for control token")
+        pat_target = state.db.get_forgejo_user(int(pat_target_id))
+        if pat_target is None:
+            raise not_found("Forgejo user not found")
+        pat_ciphertext = _validated_pat(
+            state, str(fields["forgejo_pat"]), str(pat_target["username"])
+        )
     if claims_provided:
         claims_text = _claims_text(
             fields.get("claims_yaml"), fields.get("claims")
@@ -580,6 +664,10 @@ def update_token(
         forgejo_user_id=forgejo_user_id,
         update_forgejo_user=update_forgejo_user,
     )
+    if pat_ciphertext is not None and pat_target_id is not None:
+        state.db.update_forgejo_pat(
+            int(pat_target_id), pat_ciphertext, iso(utcnow())
+        )
     return _token_dto(state, state.db.get_token(token_id) or row)
 
 

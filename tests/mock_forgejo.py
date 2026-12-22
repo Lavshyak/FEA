@@ -14,6 +14,8 @@ class MockForgejo:
     def __init__(self, pat: str = "test-pat"):
         self.lock = threading.RLock()
         self.pat = pat
+        self.pat_users: dict[str, str] = {pat: "bot"}
+        self.api_tokens_seen: list[str] = []
         self.session_cookie = "valid-session"
         self.session_valid = True
         self.fail_bind_silently = False
@@ -310,10 +312,20 @@ class _Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         return f"http://{host}"
 
+    def _api_login(self) -> str | None:
+        header = self.headers.get("Authorization", "")
+        if not header.startswith("token "):
+            return None
+        token = header[len("token "):].strip()
+        if token not in self.mock.pat_users:
+            return None
+        self.mock.api_tokens_seen.append(token)
+        return self.mock.pat_users[token]
+
     def _require_api_auth(self) -> bool:
         # Forgejo 17.0.4 accepts only PAT/OAuth/etc. on /api/v1; session
         # cookies are not a valid API authentication method.
-        if self.headers.get("Authorization") != f"token {self.mock.pat}":
+        if self._api_login() is None:
             self._error(401, "token is required")
             return False
         return True
@@ -347,9 +359,11 @@ class _Handler(BaseHTTPRequestHandler):
 
         with mock.lock:
             if path == "/api/v1/user" and method == "GET":
-                if not self._require_api_auth():
+                login = self._api_login()
+                if login is None:
+                    self._error(401, "token is required")
                     return
-                self._json(200, {"id": 2, "login": "bot", "is_admin": False})
+                self._json(200, {"id": 2, "login": login, "is_admin": False})
                 return
 
             if path.startswith("/api/v1/"):
