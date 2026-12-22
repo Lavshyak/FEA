@@ -1116,7 +1116,7 @@ class TestLiveTokensAndClaims(LiveE2EBase):
             200,
         )
 
-        # Revoke is idempotent; revoked token cannot be reissued.
+        # Revoke is idempotent; revoked token can be edited and reissued.
         r = ctx.fea.delete(f"/api/v1/tokens/{action_id}", headers=admin_headers)
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.json()["revoked"])
@@ -1126,14 +1126,62 @@ class TestLiveTokensAndClaims(LiveE2EBase):
             ).status_code,
             401,
         )
+        r = ctx.fea.patch(
+            f"/api/v1/tokens/{action_id}",
+            headers=admin_headers,
+            json={"name": ctx.unique("revoked-action")},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
         r = ctx.fea.delete(f"/api/v1/tokens/{action_id}", headers=admin_headers)
         self.assertEqual(r.status_code, 200, r.text)
         self.assertFalse(r.json()["revoked"])
         r = ctx.fea.post(
             f"/api/v1/tokens/{action_id}/reissue", headers=admin_headers
         )
-        self.assertEqual(r.status_code, 409)
-        self.assertEqual(r.json()["error"]["code"], "CONFLICT")
+        self.assertEqual(r.status_code, 200, r.text)
+        revived_secret = r.json()["token"]
+        self.assertEqual(
+            ctx.fea.get(
+                "/api/v1/me", headers=ctx.bearer(reissued_secret)
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            ctx.fea.get(
+                "/api/v1/me", headers=ctx.bearer(revived_secret)
+            ).status_code,
+            200,
+        )
+        r = ctx.fea.post(
+            f"/api/v1/tokens/{action_id}/reissue",
+            headers=admin_headers,
+            json={"ttl_minutes": 10},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        ttl_action_secret = r.json()["token"]
+        self.assertEqual(
+            ctx.fea.get(
+                "/api/v1/me", headers=ctx.bearer(revived_secret)
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            ctx.fea.get(
+                "/api/v1/me", headers=ctx.bearer(ttl_action_secret)
+            ).status_code,
+            200,
+        )
+        r = ctx.fea.post(
+            f"/api/v1/tokens/{action_id}/delete", headers=admin_headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["deleted"])
+        self.assertEqual(
+            ctx.fea.get(
+                "/api/v1/me", headers=ctx.bearer(ttl_action_secret)
+            ).status_code,
+            401,
+        )
 
         # Control token lifecycle.
         control = ctx.create_token(
@@ -1173,7 +1221,31 @@ class TestLiveTokensAndClaims(LiveE2EBase):
         r = ctx.fea.post(
             f"/api/v1/tokens/{control_id}/reissue", headers=admin_headers
         )
-        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.status_code, 200, r.text)
+        revived_control = r.json()["token"]
+        self.assertEqual(
+            ctx.fea.get(
+                "/api/v1/tokens", headers=ctx.bearer(new_control)
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            ctx.fea.get(
+                "/api/v1/tokens", headers=ctx.bearer(revived_control)
+            ).status_code,
+            200,
+        )
+        r = ctx.fea.post(
+            f"/api/v1/tokens/{control_id}/delete", headers=admin_headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["deleted"])
+        self.assertEqual(
+            ctx.fea.get(
+                "/api/v1/tokens", headers=ctx.bearer(revived_control)
+            ).status_code,
+            401,
+        )
 
         # Short-lived token expires on the real server clock.
         short = ctx.create_token(

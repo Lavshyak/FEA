@@ -7,6 +7,7 @@ import re
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -15,7 +16,7 @@ from fea.app import create_app
 from fea.claims import ACTION_KINDS
 from fea.config import Settings, normalize_root_path
 from fea.crypto import decrypt_json, generate_secret, hash_secret
-from fea.db import Database
+from fea.db import Database, parse_iso
 from fea.jwt_auth import issue_access_token
 from fea.openapi import generate_openapi_document
 from fea.passwords import hash_password
@@ -918,22 +919,113 @@ class TestControlTokens(ControlTestBase):
             200,
         )
 
-        # Revoke is idempotent; revoked token cannot be reissued.
+        # Revoke is idempotent and invalidates the current secret.
         r = self.client.delete(f"/api/v1/tokens/{token_id}", headers=headers)
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["revoked"])
-        r = self.client.delete(f"/api/v1/tokens/{token_id}", headers=headers)
-        self.assertFalse(r.json()["revoked"])
-        r = self.client.post(
-            f"/api/v1/tokens/{token_id}/reissue", headers=headers
-        )
-        self.assertEqual(r.status_code, 409)
-        self.assertEqual(r.json()["error"]["code"], "CONFLICT")
         self.assertEqual(
             self.client.get(
                 "/api/v1/me", headers={"Authorization": f"Bearer {reissued}"}
             ).status_code,
             401,
+        )
+        r = self.client.delete(f"/api/v1/tokens/{token_id}", headers=headers)
+        self.assertFalse(r.json()["revoked"])
+
+        # Revoked tokens remain editable.
+        r = self.client.patch(
+            f"/api/v1/tokens/{token_id}",
+            headers=headers,
+            json={"name": "revoked-but-editable"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["name"], "revoked-but-editable")
+        self.assertEqual(r.json()["status"], "revoked")
+
+        # Revoked tokens can be reissued; the old secret stays invalid and the
+        # token becomes active again while keeping claims/expiry.
+        old_expiry = r.json()["expires_at"]
+        r = self.client.post(
+            f"/api/v1/tokens/{token_id}/reissue", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        revived = r.json()["token"]
+        self.assertEqual(r.json()["expires_at"], old_expiry)
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {reissued}"}
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {revived}"}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(f"/api/v1/tokens/{token_id}", headers=headers).json()["status"],
+            "active",
+        )
+
+        # Reissue with ttl_minutes sets expiresAt = now + X minutes and revives
+        # revoked tokens; both DB expiry and claims YAML are updated.
+        self.assertEqual(
+            self.client.delete(f"/api/v1/tokens/{token_id}", headers=headers).status_code,
+            200,
+        )
+        before = datetime.now(timezone.utc)
+        r = self.client.post(
+            f"/api/v1/tokens/{token_id}/reissue",
+            headers=headers,
+            json={"ttl_minutes": 15},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        ttl_secret = r.json()["token"]
+        expires = datetime.fromisoformat(r.json()["expires_at"].replace("Z", "+00:00"))
+        self.assertGreaterEqual(expires, before + timedelta(minutes=15) - timedelta(seconds=2))
+        self.assertLessEqual(expires, before + timedelta(minutes=15) + timedelta(seconds=30))
+        row = self.db.get_token(token_id)
+        self.assertIsNotNone(row)
+        self.assertIsNone(row["revoked_at"])
+        self.assertEqual(parse_iso(row["expires_at"]), expires)
+        self.assertIn(
+            expires.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
+            row["claims_yaml"],
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {revived}"}
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {ttl_secret}"}
+            ).status_code,
+            200,
+        )
+
+        # Permanent delete removes the row and invalidates the active secret.
+        r = self.client.post(f"/api/v1/tokens/{token_id}/delete", headers=headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["deleted"])
+        self.assertIsNone(self.db.get_token(token_id))
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {ttl_secret}"}
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.get(f"/api/v1/tokens/{token_id}", headers=headers).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/tokens/{token_id}/delete", headers=headers
+            ).status_code,
+            404,
         )
 
         r = self.client.get("/api/v1/tokens/999999", headers=headers)

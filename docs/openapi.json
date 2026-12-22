@@ -3007,7 +3007,7 @@
           "control"
         ],
         "summary": "Отозвать токен",
-        "description": "Отзывает токен; операция идемпотентна (`revoked=false`, если уже отозван).",
+        "description": "Отзывает токен (обратимо: токен можно редактировать и перевыпустить); операция идемпотентна (`revoked=false`, если уже отозван).",
         "operationId": "revoke_token_api_v1_tokens__token_id__delete",
         "parameters": [
           {
@@ -3161,8 +3161,179 @@
           "control"
         ],
         "summary": "Перевыпустить секрет токена",
-        "description": "Генерирует новый секрет при тех же claims; старый перестаёт действовать сразу. Новый секрет показывается один раз.",
+        "description": "Генерирует новый секрет; старый перестаёт действовать сразу. Без тела claims и срок сохраняются; отозванный токен становится активным. С `ttl_minutes` срок становится `now + ttl_minutes` (claims и срок обновляются, в том числе для отозванного или истёкшего токена). Новый секрет показывается один раз.",
         "operationId": "reissue_token_api_v1_tokens__token_id__reissue_post",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Token Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TokenReissue"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenReissuedOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или параметры.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Токен отсутствует или недействителен.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (claims или scope).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Тело запроса больше лимита.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Внутренняя ошибка FEA.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Ошибка Forgejo или результат не подтверждён.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Forgejo недоступен или upstream-сессия истекла.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          },
+          {
+            "FeaJWT": []
+          },
+          {
+            "ControlToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tokens/{token_id}/permanent": {
+      "delete": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Удалить токен без возможности восстановления",
+        "description": "Алиас `POST /api/v1/tokens/{token_id}/delete`.",
+        "operationId": "delete_token_api_v1_tokens__token_id__permanent_delete",
         "parameters": [
           {
             "name": "token_id",
@@ -3180,7 +3351,313 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenReissuedOut"
+                  "$ref": "#/components/schemas/TokenDeletedOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или параметры.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Токен отсутствует или недействителен.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (claims или scope).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Тело запроса больше лимита.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Внутренняя ошибка FEA.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Ошибка Forgejo или результат не подтверждён.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Forgejo недоступен или upstream-сессия истекла.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          },
+          {
+            "FeaJWT": []
+          },
+          {
+            "ControlToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tokens/{token_id}/delete": {
+      "delete": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Удалить токен без возможности восстановления",
+        "description": "Алиас `POST /api/v1/tokens/{token_id}/delete`.",
+        "operationId": "delete_token_api_v1_tokens__token_id__delete_delete",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Token Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenDeletedOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или параметры.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Токен отсутствует или недействителен.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (claims или scope).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Тело запроса больше лимита.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен rate limit (см. заголовок `Retry-After`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Внутренняя ошибка FEA.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Ошибка Forgejo или результат не подтверждён.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Forgejo недоступен или upstream-сессия истекла.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          },
+          {
+            "FeaJWT": []
+          },
+          {
+            "ControlToken": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Удалить токен без возможности восстановления",
+        "description": "Удаляет запись токена из БД; секрет сразу перестаёт действовать, восстановление невозможно. Для обратимого отзыва используйте `DELETE /api/v1/tokens/{token_id}`.",
+        "operationId": "delete_token_api_v1_tokens__token_id__delete_post",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Token Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenDeletedOut"
                 }
               }
             }
@@ -9957,6 +10434,26 @@
         ],
         "title": "TokenCreatedOut"
       },
+      "TokenDeletedOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "description": "ID токена."
+          },
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted",
+            "description": "`true`, если токен удалён из базы без возможности восстановления."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "title": "TokenDeletedOut"
+      },
       "TokenListOut": {
         "properties": {
           "items": {
@@ -10119,6 +10616,26 @@
           "status"
         ],
         "title": "TokenOut"
+      },
+      "TokenReissue": {
+        "properties": {
+          "ttl_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5256000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttl Minutes",
+            "description": "Новый срок действия: текущее время + указанное число минут. Если не задан, срок и claims сохраняются."
+          }
+        },
+        "type": "object",
+        "title": "TokenReissue"
       },
       "TokenReissuedOut": {
         "properties": {

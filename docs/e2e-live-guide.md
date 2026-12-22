@@ -509,8 +509,9 @@ httpx.patch(f"{FEA}/api/v1/fea-users/{uid}", headers=headers,
 | `GET /api/v1/tokens` | admin — все, `user` — свои | фильтры `kind`, `forgejo_user_id` |
 | `POST /api/v1/tokens` | admin | выпуск action/control токена; секрет один раз в ответе |
 | `GET/PATCH /api/v1/tokens/{id}` | admin — любой, `user` — свой | у `user` чужой токен → `404`; менять claims/привязку может только admin |
-| `POST /api/v1/tokens/{id}/reissue` | admin — любой, `user` — свой | новый секрет, старый сразу невалиден |
-| `DELETE /api/v1/tokens/{id}` | admin — любой, `user` — свой | отзыв, идемпотентно (`{"revoked": false}` повторно) |
+| `POST /api/v1/tokens/{id}/reissue` | admin — любой, `user` — свой | новый секрет, старый сразу невалиден; без тела сохраняет срок, `{"ttl_minutes": X}` ставит `now + X` минут; отозванный токен снова активен |
+| `DELETE /api/v1/tokens/{id}` | admin — любой, `user` — свой | отзыв, идемпотентно (`{"revoked": false}` повторно); токен можно редактировать и перевыпустить |
+| `POST /api/v1/tokens/{id}/delete` | admin — любой, `user` — свой | безвозвратное удаление, секрет сразу `401` (алиас `DELETE .../permanent`) |
 | `POST /api/v1/tokens/validate` | любой control | проверка/нормализация claims |
 | `GET /api/v1/audit?limit=N` | admin | записи аудита, `limit` 1..500 |
 

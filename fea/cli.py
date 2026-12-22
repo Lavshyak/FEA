@@ -6,6 +6,7 @@ import os
 import secrets
 import stat
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 from .auth import RateLimiter
@@ -303,21 +304,55 @@ def _cmd_token_reissue(args: argparse.Namespace, settings: Settings, db: Databas
     if row is None:
         print(f"Token {args.id} not found", file=sys.stderr)
         return 1
-    claims = parse_claims(
-        row["claims_yaml"],
-        default_forgejo_version=settings.forgejo_version,
-        require_future=True,
-    )
-    if claims.expires_at <= utcnow():
-        print("Token is expired; create a new token instead", file=sys.stderr)
-        return 1
+    minutes = getattr(args, "minutes", None)
     secret = generate_secret()
     prefix = f"fea_{'act' if row['kind'] == 'action' else 'ctl'}_{args.id}_"
-    db.reissue_token_secret(args.id, prefix, hash_secret(secret))
+    if minutes is not None:
+        if minutes < 1 or minutes > 5256000:
+            print("--minutes must be between 1 and 5256000", file=sys.stderr)
+            return 1
+        now = utcnow()
+        claims = parse_claims(
+            row["claims_yaml"],
+            default_forgejo_version=settings.forgejo_version,
+            now=now,
+            require_future=False,
+        )
+        claims.expires_at = now + timedelta(minutes=minutes)
+        db.update_token_secret_and_claims(
+            args.id,
+            claims_yaml=claims.canonical_yaml(),
+            expires_at=iso(claims.expires_at),
+            token_prefix=prefix,
+            token_hash=hash_secret(secret),
+        )
+        print(f"New expiresAt: {iso(claims.expires_at)}")
+    else:
+        claims = parse_claims(
+            row["claims_yaml"],
+            default_forgejo_version=settings.forgejo_version,
+            require_future=True,
+        )
+        if claims.expires_at <= utcnow():
+            print(
+                "Token is expired; use --minutes <N> or create a new token",
+                file=sys.stderr,
+            )
+            return 1
+        db.reissue_token_secret(args.id, prefix, hash_secret(secret))
     token = build_token(row["kind"], args.id, secret)
     print("Old secret is invalidated immediately.")
     print("token (shown once, store it securely):")
     print(token)
+    return 0
+
+
+def _cmd_token_delete(args: argparse.Namespace, db: Database) -> int:
+    if db.get_token(args.id) is None:
+        print(f"Token {args.id} not found", file=sys.stderr)
+        return 1
+    db.delete_token(args.id)
+    print(f"Token {args.id} deleted permanently")
     return 0
 
 
@@ -419,7 +454,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_tok_reissue = tok_sub.add_parser("reissue", help="Reissue a token secret")
     p_tok_reissue.add_argument("id", type=int)
+    p_tok_reissue.add_argument(
+        "--minutes",
+        type=int,
+        help="Set expiresAt = now + N minutes (also revives revoked/expired tokens)",
+    )
     p_tok_reissue.set_defaults(func=lambda a, s, d: _cmd_token_reissue(a, s, d))
+
+    p_tok_delete = tok_sub.add_parser("delete", help="Delete a token permanently")
+    p_tok_delete.add_argument("id", type=int)
+    p_tok_delete.set_defaults(func=lambda a, s, d: _cmd_token_delete(a, d))
 
     p_audit = sub.add_parser("audit", help="Inspect audit log")
     audit_sub = p_audit.add_subparsers(dest="audit_command", required=True)

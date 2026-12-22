@@ -82,9 +82,35 @@ const state = {
   activeTab: "tokens",
   editor: null,
   forgejoModal: { mode: "add", userId: null },
+  reissueTokenId: null,
   confirmResolve: null,
   refreshTimer: null,
 };
+
+const REISSUE_MINUTES_KEY = "fea.reissueMinutes";
+const DEFAULT_REISSUE_MINUTES = 60;
+const MAX_REISSUE_MINUTES = 5256000;
+
+function getSavedReissueMinutes() {
+  try {
+    const raw = window.localStorage.getItem(REISSUE_MINUTES_KEY);
+    const value = Number.parseInt(raw || "", 10);
+    if (Number.isInteger(value) && value >= 1 && value <= MAX_REISSUE_MINUTES) {
+      return value;
+    }
+  } catch (err) {
+    // localStorage may be unavailable (private mode / disabled storage).
+  }
+  return DEFAULT_REISSUE_MINUTES;
+}
+
+function saveReissueMinutes(value) {
+  try {
+    window.localStorage.setItem(REISSUE_MINUTES_KEY, String(value));
+  } catch (err) {
+    // Persisting the preference is best-effort.
+  }
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -631,16 +657,27 @@ function renderTokenRow(token) {
   editBtn.addEventListener("click", () => openTokenEditor({ mode: "edit", token }));
   actions.appendChild(editBtn);
 
-  if (token.status === "active") {
+  if (token.status === "active" || (token.status === "revoked" && token.remaining_seconds > 0)) {
     const reissueBtn = make("button", { className: "btn small", type: "button", text: "Перевыпустить" });
     reissueBtn.addEventListener("click", () => reissueToken(token));
     actions.appendChild(reissueBtn);
   }
+  const reissueTtlBtn = make("button", {
+    className: "btn small",
+    type: "button",
+    text: `Перевыпустить на ${getSavedReissueMinutes()} мин`,
+  });
+  reissueTtlBtn.addEventListener("click", () => openReissueModal(token));
+  actions.appendChild(reissueTtlBtn);
+
   if (token.status !== "revoked") {
     const revokeBtn = make("button", { className: "btn small ghost", type: "button", text: "Отозвать" });
     revokeBtn.addEventListener("click", () => revokeToken(token));
     actions.appendChild(revokeBtn);
   }
+  const deleteBtn = make("button", { className: "btn small danger", type: "button", text: "Удалить" });
+  deleteBtn.addEventListener("click", () => deleteToken(token));
+  actions.appendChild(deleteBtn);
   main.appendChild(actions);
   row.appendChild(main);
   return row;
@@ -648,7 +685,7 @@ function renderTokenRow(token) {
 
 async function reissueToken(token) {
   const ok = await confirmDialog(
-    `Перевыпустить секрет токена «${token.name}»? Старый секрет перестанет действовать сразу, claims и срок сохранятся.`,
+    `Перевыпустить секрет токена «${token.name}»? Старый секрет перестанет действовать сразу, claims и срок сохранятся${token.status === "revoked" ? ", а отозванный токен снова станет активным" : ""}.`,
     "Перевыпустить",
     false
   );
@@ -661,6 +698,77 @@ async function reissueToken(token) {
       result.token,
       "Новый секрет показывается один раз. Старый секрет уже недействителен — скопируйте новый сейчас."
     );
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+function openReissueModal(token) {
+  state.reissueTokenId = token.id;
+  $("reissue-modal-title").textContent = `Перевыпустить токен «${token.name}»`;
+  $("reissue-minutes").value = String(getSavedReissueMinutes());
+  $("reissue-error").hidden = true;
+  $("reissue-confirm").disabled = false;
+  $("reissue-confirm").textContent = "Перевыпустить";
+  $("reissue-modal").hidden = false;
+  setTimeout(() => {
+    $("reissue-minutes").focus();
+    $("reissue-minutes").select();
+  }, 0);
+}
+
+async function submitReissue(event) {
+  event.preventDefault();
+  const errorBox = $("reissue-error");
+  errorBox.hidden = true;
+  const raw = $("reissue-minutes").value.trim();
+  const minutes = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isInteger(minutes) || minutes < 1 || minutes > MAX_REISSUE_MINUTES) {
+    errorBox.textContent = `Укажите целое число минут от 1 до ${MAX_REISSUE_MINUTES}`;
+    errorBox.hidden = false;
+    return;
+  }
+  const tokenId = state.reissueTokenId;
+  if (!tokenId) return;
+  const button = $("reissue-confirm");
+  button.disabled = true;
+  button.textContent = "Перевыпуск…";
+  try {
+    saveReissueMinutes(minutes);
+    const result = await api(`/tokens/${tokenId}/reissue`, {
+      method: "POST",
+      body: { ttl_minutes: minutes },
+    });
+    $("reissue-modal").hidden = true;
+    state.reissueTokenId = null;
+    await loadData();
+    showSecretModal(
+      `Новый секрет токена (${minutes} мин)`,
+      result.token,
+      `Новый секрет действует до ${localDateTime(result.expires_at)}. Старый секрет уже недействителен — скопируйте новый сейчас.`
+    );
+  } catch (err) {
+    errorBox.textContent = err.message;
+    errorBox.hidden = false;
+  } finally {
+    if (!$("reissue-modal").hidden) {
+      button.disabled = false;
+      button.textContent = "Перевыпустить";
+    }
+  }
+}
+
+async function deleteToken(token) {
+  const ok = await confirmDialog(
+    `Удалить токен «${token.name}» навсегда? Он сразу перестанет действовать, восстановить его будет нельзя.`,
+    "Удалить",
+    true
+  );
+  if (!ok) return;
+  try {
+    await api(`/tokens/${token.id}/delete`, { method: "POST" });
+    toast("Токен удалён", "success");
+    await loadData();
   } catch (err) {
     toast(err.message, "error");
   }
@@ -1466,10 +1574,11 @@ function resolveConfirm(value) {
 }
 
 function closeAllModals() {
-  ["token-modal", "forgejo-modal", "fea-user-modal", "secret-modal", "confirm-modal"].forEach((id) => {
+  ["token-modal", "reissue-modal", "forgejo-modal", "fea-user-modal", "secret-modal", "confirm-modal"].forEach((id) => {
     $(id).hidden = true;
   });
   state.editor = null;
+  state.reissueTokenId = null;
   if (state.confirmResolve) {
     const resolve = state.confirmResolve;
     state.confirmResolve = null;
@@ -1493,6 +1602,10 @@ function bindEvents() {
   $("forgejo-form").addEventListener("submit", submitForgejoCookie);
 
   $("token-form").addEventListener("submit", submitToken);
+  $("reissue-form").addEventListener("submit", submitReissue);
+  $("reissue-minutes").addEventListener("input", () => {
+    $("reissue-error").hidden = true;
+  });
   $("token-yaml").addEventListener("input", onYamlInput);
   $("token-yaml").addEventListener("scroll", () => {
     $("yaml-lines").scrollTop = $("token-yaml").scrollTop;
@@ -1545,6 +1658,9 @@ function bindEvents() {
       resolveConfirm(false);
     } else if (!$("secret-modal").hidden) {
       closeSecretModal();
+    } else if (!$("reissue-modal").hidden) {
+      $("reissue-modal").hidden = true;
+      state.reissueTokenId = null;
     } else if (!$("token-modal").hidden) {
       requestCloseTokenModal();
     } else if (!$("forgejo-modal").hidden) {
@@ -1560,7 +1676,10 @@ function bindEvents() {
       if (overlay.id === "confirm-modal") resolveConfirm(false);
       else if (overlay.id === "token-modal") requestCloseTokenModal();
       else if (overlay.id === "secret-modal") closeSecretModal();
-      else overlay.hidden = true;
+      else if (overlay.id === "reissue-modal") {
+        overlay.hidden = true;
+        state.reissueTokenId = null;
+      } else overlay.hidden = true;
     });
   });
 }

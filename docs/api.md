@@ -111,8 +111,9 @@ POST   /api/v1/tokens                     # admin: action/control, claims YAML �
 POST   /api/v1/tokens/validate            # проверка YAML и канонизация
 GET    /api/v1/tokens/{token_id}
 PATCH  /api/v1/tokens/{token_id}
-POST   /api/v1/tokens/{token_id}/reissue
-DELETE /api/v1/tokens/{token_id}          # отзыв (идемпотентно)
+POST   /api/v1/tokens/{token_id}/reissue  # без тела — сохранить срок; {"ttl_minutes": X} — now + X минут
+DELETE /api/v1/tokens/{token_id}          # отзыв (идемпотентно, обратимый)
+POST   /api/v1/tokens/{token_id}/delete   # безвозвратное удаление (алиас: DELETE .../permanent)
 
 GET    /api/v1/audit                      # admin: последние записи аудита
 ```
@@ -123,6 +124,15 @@ GET    /api/v1/audit                      # admin: последние запис
 `forgejo_user_id`; action-токен может создать любой FEA-пользователь, и
 владельцем становится текущий FEA-пользователь. Для `control` поле
 `forgejo_user_id` запрещено, а создать control-токен может только роль `admin`.
+Отозванный токен остаётся доступным для `PATCH` и перевыпуска: `POST
+.../reissue` без тела сохраняет claims и срок и снова делает токен активным.
+С `{"ttl_minutes": X}` новый срок равен `now + X` минут (обновляются и
+`expires_at`, и `expiresAt` в claims); так можно восстановить и истёкший токен.
+Перевыпуск меняет секрет, поэтому старый сразу получает `401`. Безвозвратное
+удаление (`POST .../delete`) удаляет запись из БД — токен сразу получает `401`
+и исчезает из списка. В web-UI последнее выбранное значение X для перевыпуска
+сохраняется в `localStorage`.
+
 Cookie Forgejo и хэши паролей/секретов в ответы и аудит не
 попадают. Cookie при добавлении/обновлении/проверке валидируется веб-маршрутом
 Forgejo `GET /user/settings` (разбор логина из `input name="name"`); в

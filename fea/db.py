@@ -702,6 +702,16 @@ class Database:
             if self.path != ":memory:":
                 conn.close()
 
+    def delete_token(self, token_id: int) -> bool:
+        conn = self._connect()
+        try:
+            cur = conn.execute("DELETE FROM tokens WHERE id = ?", (token_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            if self.path != ":memory:":
+                conn.close()
+
     def reissue_token_secret(self, token_id: int, token_prefix: str, token_hash: str) -> None:
         conn = self._connect()
         try:

@@ -273,7 +273,12 @@ claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007)
   `X-FEA-CSRF`, `passwords.py` (argon2id).
 - `fea/services/control.py` — FEA-пользователи, пользователи Forgejo,
   action/control-токены, валидация claims, аудит; первичный админ и защита
-  от потери последнего администратора.
+  от потери последнего администратора. Отзыв обратимый: отозванный токен
+  можно редактировать и перевыпустить. `POST /tokens/{id}/reissue` без тела
+  сохраняет срок, с `ttl_minutes` ставит `expiresAt = now + X` минут (claims
+  обновляются, revoked_at сбрасывается); `POST /tokens/{id}/delete` (алиас
+  `DELETE .../permanent`) удаляет строку из БД. В web-UI последнее X хранится
+  в `localStorage` (`fea.reissueMinutes`).
 - `fea/static/` (`index.html`, `app.js`, `app.css`) — web-UI без сборщика:
   вход, токены, редактор claims/YAML, FEA-пользователи, аудит.
 - `fea/forgejo/client.py` — официальный REST API: ишуи CRUD, комментарии,
@@ -293,8 +298,8 @@ claims и YAML), `docs/decisions.md` (ADR-009…011, уточнение ADR-007)
 - `fea/db.py` — SQLite WAL: `fea_users`, `fea_sessions`, `forgejo_users`,
   `tokens`, `audit_log`.
 - `fea/cli.py` — `keygen`, `serve`, `openapi`, `fj-user add/list/check`,
-  `fea-user create/list/reset-password`, `token create/list/revoke/reissue`,
-  `audit list`.
+  `fea-user create/list/reset-password`,
+  `token create/list/revoke/reissue/delete`, `audit list`.
 - `tests/` — 73 теста на 2026-12-21 (`python3 -m unittest discover -s tests`):
   mock Forgejo 17.0.4 (API + web), CRUD ишуев/комментариев/лейблов,
   привязка к проекту, колонки, swallowed 200, истёкшая сессия, права/
@@ -412,9 +417,12 @@ PY
   инъекцию `claim-kinds` в HTML и порядок ключей; `test_claims.py` —
   `normalize_right_value`, `ACTION_KINDS`, `has()` на вручную собранных
   claims. В `test_api.py` `issue.read: rw` теперь ожидается как `r`.
-- **Скриншоты `docs/screenshots/`.** Пересняты все 8 под новое UI
-  (read-only без `w`, write-only без `r`; `readonly-audit` исправлен на
-  честный read-only набор). Нетривиальный способ пересъёмки без Playwright:
+- **Скриншоты `docs/screenshots/`.** Пересняты все 9 (2026-12-22) под
+  актуальное UI: read-only без `w`, write-only без `r`; `readonly-audit`
+  исправлен на честный read-only набор; в карточках токенов видны кнопки
+  «Перевыпустить на X мин» и «Удалить», добавлен `09-reissue-modal.jpg`
+  (модалка срока перевыпуска, X по умолчанию 60). Нетривиальный способ
+  пересъёмки без Playwright:
   временная БД `Database` в `/tmp/opencode/fea-demo/` с пользователями,
   токенами и аудитом → `python3 -m fea --config ... serve` (важно:
   `--config` ставится до подкоманды `serve`) → `chromium --headless=new
@@ -422,7 +430,7 @@ PY
   `websockets` CDP: `Emulation.setDeviceMetricsOverride`,
   `Page.captureScreenshot` (`captureBeyondViewport` для полной страницы),
   `Runtime.evaluate` для входа и вызовов глобальных `openTokenEditor`,
-  `switchTab`, `openForgejoModal`. Модалка прокручивается не через `window`,
+  `openReissueModal`, `switchTab`, `openForgejoModal`. Модалка прокручивается не через `window`,
   а через `#token-modal.scrollTop`; для чистого `01-login` нужно
   `Network.clearBrowserCookies` (профиль Chromium может сохранить сессию).
   Для action-токенов в демо-БД `owner_user_id = NULL`, иначе в карточках

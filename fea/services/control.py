@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import yaml
@@ -38,6 +38,7 @@ from ..schemas import (
     LoginRequest,
     PasswordChangeRequest,
     TokenCreate,
+    TokenReissue,
     TokenUpdate,
     TokenValidateRequest,
 )
@@ -597,23 +598,49 @@ def validate_token_claims(
 
 
 def reissue_token(
-    state: AppState, ctx: FEAUserContext, token_id: int
+    state: AppState,
+    ctx: FEAUserContext,
+    token_id: int,
+    payload: TokenReissue | None = None,
 ) -> dict[str, Any]:
     row = _visible_token(state, ctx, token_id)
-    if row.get("revoked_at"):
-        raise conflict("Revoked token cannot be reissued")
-    exp = parse_iso(row["expires_at"])
-    if exp is None or exp <= utcnow():
-        raise conflict("Expired token cannot be reissued")
+    ttl_minutes = payload.ttl_minutes if payload is not None else None
     secret = generate_secret()
     prefix = f"fea_{'act' if row['kind'] == 'action' else 'ctl'}_{token_id}_"
-    state.db.reissue_token_secret(token_id, prefix, hash_secret(secret))
+    if ttl_minutes is not None:
+        now = utcnow()
+        expires_at = now + timedelta(minutes=ttl_minutes)
+        claims = parse_claims(
+            row["claims_yaml"],
+            default_forgejo_version=state.settings.forgejo_version,
+            now=now,
+            require_future=False,
+        )
+        claims.expires_at = expires_at
+        state.db.update_token_secret_and_claims(
+            token_id,
+            claims_yaml=claims.canonical_yaml(),
+            expires_at=iso(expires_at),
+            token_prefix=prefix,
+            token_hash=hash_secret(secret),
+        )
+        expires_iso = iso(expires_at)
+    else:
+        exp = parse_iso(row["expires_at"])
+        if exp is None or exp <= utcnow():
+            raise conflict(
+                "Expired token cannot be reissued without a new TTL"
+            )
+        # Revoked tokens may be reissued; this rotates the secret and clears
+        # revoked_at atomically in the database.
+        state.db.reissue_token_secret(token_id, prefix, hash_secret(secret))
+        expires_iso = row["expires_at"]
     token = build_token(row["kind"], token_id, secret)
     return {
         "token_id": token_id,
         "token": token,
         "token_prefix": prefix,
-        "expires_at": row["expires_at"],
+        "expires_at": expires_iso,
     }
 
 
@@ -623,6 +650,14 @@ def revoke_token(
     _visible_token(state, ctx, token_id)
     revoked = state.db.revoke_token(token_id)
     return {"id": token_id, "revoked": revoked}
+
+
+def delete_token(
+    state: AppState, ctx: FEAUserContext, token_id: int
+) -> dict[str, Any]:
+    _visible_token(state, ctx, token_id)
+    deleted = state.db.delete_token(token_id)
+    return {"id": token_id, "deleted": deleted}
 
 
 def list_audit(

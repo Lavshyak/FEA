@@ -73,8 +73,10 @@ from .schemas import (
     SessionOut,
     TokenCreate,
     TokenCreatedOut,
+    TokenDeletedOut,
     TokenListOut,
     TokenOut,
+    TokenReissue,
     TokenReissuedOut,
     TokenRevokedOut,
     TokenUpdate,
@@ -300,6 +302,8 @@ _CONTROL_PATHS = {
     "/api/v1/tokens/validate",
     "/api/v1/tokens/{token_id}",
     "/api/v1/tokens/{token_id}/reissue",
+    "/api/v1/tokens/{token_id}/delete",
+    "/api/v1/tokens/{token_id}/permanent",
     "/api/v1/audit",
 }
 
@@ -1033,8 +1037,11 @@ def create_app(
         tags=["control"],
         summary="Перевыпустить секрет токена",
         description=(
-            "Генерирует новый секрет при тех же claims; старый перестаёт "
-            "действовать сразу. Новый секрет показывается один раз."
+            "Генерирует новый секрет; старый перестаёт действовать сразу. "
+            "Без тела claims и срок сохраняются; отозванный токен становится "
+            "активным. С `ttl_minutes` срок становится `now + ttl_minutes` "
+            "(claims и срок обновляются, в том числе для отозванного или "
+            "истёкшего токена). Новый секрет показывается один раз."
         ),
         response_model=TokenReissuedOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -1042,15 +1049,22 @@ def create_app(
     def reissue_token(
         request: Request,
         token_id: int,
+        payload: TokenReissue | None = None,
         ctx: FEAUserContext = Depends(authenticate_control_ready),
     ) -> dict[str, Any]:
-        return control_service.reissue_token(get_app_state(request), ctx, token_id)
+        return control_service.reissue_token(
+            get_app_state(request), ctx, token_id, payload
+        )
 
     @app.delete(
         "/api/v1/tokens/{token_id}",
         tags=["control"],
         summary="Отозвать токен",
-        description="Отзывает токен; операция идемпотентна (`revoked=false`, если уже отозван).",
+        description=(
+            "Отзывает токен (обратимо: токен можно редактировать и "
+            "перевыпустить); операция идемпотентна (`revoked=false`, если уже "
+            "отозван)."
+        ),
         response_model=TokenRevokedOut,
         responses=COMMON_ERROR_RESPONSES,
     )
@@ -1060,6 +1074,41 @@ def create_app(
         ctx: FEAUserContext = Depends(authenticate_control_ready),
     ) -> dict[str, Any]:
         return control_service.revoke_token(get_app_state(request), ctx, token_id)
+
+    @app.post(
+        "/api/v1/tokens/{token_id}/delete",
+        tags=["control"],
+        summary="Удалить токен без возможности восстановления",
+        description=(
+            "Удаляет запись токена из БД; секрет сразу перестаёт действовать, "
+            "восстановление невозможно. Для обратимого отзыва используйте "
+            "`DELETE /api/v1/tokens/{token_id}`."
+        ),
+        response_model=TokenDeletedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    @app.delete(
+        "/api/v1/tokens/{token_id}/delete",
+        tags=["control"],
+        summary="Удалить токен без возможности восстановления",
+        description="Алиас `POST /api/v1/tokens/{token_id}/delete`.",
+        response_model=TokenDeletedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    @app.delete(
+        "/api/v1/tokens/{token_id}/permanent",
+        tags=["control"],
+        summary="Удалить токен без возможности восстановления",
+        description="Алиас `POST /api/v1/tokens/{token_id}/delete`.",
+        response_model=TokenDeletedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def delete_token(
+        request: Request,
+        token_id: int,
+        ctx: FEAUserContext = Depends(authenticate_control_ready),
+    ) -> dict[str, Any]:
+        return control_service.delete_token(get_app_state(request), ctx, token_id)
 
     @app.get(
         "/api/v1/audit",

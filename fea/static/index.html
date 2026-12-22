@@ -213,6 +213,30 @@
     </div>
   </div>
 
+  <!-- Reissue with a new TTL -->
+  <div id="reissue-modal" class="modal-overlay" hidden>
+    <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="reissue-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="reissue-modal-title">Перевыпустить токен</h2>
+          <p class="muted small">Новый срок: текущее время + X минут. Старый секрет перестанет работать сразу; отозванный или истёкший токен снова станет активным.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="reissue-modal" aria-label="Закрыть">×</button>
+      </div>
+      <form id="reissue-form" class="modal-body" novalidate>
+        <label class="field">
+          <span>Срок действия, минут</span>
+          <input id="reissue-minutes" type="number" min="1" max="5256000" step="1" inputmode="numeric" required>
+        </label>
+        <p id="reissue-error" class="form-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close="reissue-modal">Отмена</button>
+          <button type="submit" class="btn primary" id="reissue-confirm">Перевыпустить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Add / update Forgejo cookie -->
   <div id="forgejo-modal" class="modal-overlay" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="forgejo-modal-title">

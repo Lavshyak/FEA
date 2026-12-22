@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, model_validator
 
 
 class IssueCreate(BaseModel):
@@ -109,6 +109,21 @@ class TokenUpdate(BaseModel):
         if self.claims_yaml is not None and self.claims is not None:
             raise ValueError("Provide at most one of claims_yaml or claims")
         return self
+
+
+class TokenReissue(BaseModel):
+    ttl_minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=5256000,
+        validation_alias=AliasChoices(
+            "ttl_minutes", "minutes", "expires_in_minutes"
+        ),
+        description=(
+            "Новый срок действия: текущее время + указанное число минут. "
+            "Если не задан, срок и claims сохраняются."
+        ),
+    )
 
 
 class TokenValidateRequest(BaseModel):
@@ -413,6 +428,13 @@ class TokenRevokedOut(BaseModel):
     id: int = Field(description="ID токена.")
     revoked: bool = Field(
         description="`true`, если токен отозван этим запросом; `false` — уже был отозван."
+    )
+
+
+class TokenDeletedOut(BaseModel):
+    id: int = Field(description="ID токена.")
+    deleted: bool = Field(
+        description="`true`, если токен удалён из базы без возможности восстановления."
     )
 
 

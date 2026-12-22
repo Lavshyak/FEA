@@ -28,10 +28,10 @@
 | --- | --- | --- |
 | Список/создание/изменение/сброс пароля FEA-пользователей | ✅ | `/api/v1/fea-users...` |
 | Список/чтение/добавление по cookie/обновление cookie/проверка сессии пользователей Forgejo (доступно всем FEA-пользователям); проверка cookie через web `GET /user/settings`; в `forgejo_mode=api` cookie-операции отключены | ✅ | `/api/v1/forgejo-users...`, `fea/forgejo/web.py` |
-| Action- и control-токены: список, создание (action — любой FEA-пользователь, control — только `admin`), изменение, перевыпуск, отзыв | ✅ | `/api/v1/tokens...` |
+| Action- и control-токены: список, создание (action — любой FEA-пользователь, control — только `admin`), изменение, перевыпуск (в т.ч. отозванного и с `ttl_minutes` = `now + X`), обратимый отзыв, безвозвратное удаление | ✅ | `/api/v1/tokens...` |
 | Серверная валидация YAML claims с номерами строк, канонизация (`x` опускается) | ✅ | `POST /api/v1/tokens/validate` |
 | Секрет токена и временный пароль показываются один раз; `token_hash`/cookie/ciphertext не попадают в DTO и аудит | ✅ | `fea/services/control.py`, `fea/dto.py` |
-| Роль `user` добавляет/обновляет пользователей Forgejo, создаёт action-токены и видит/меняет только свои токены (имя/описание, перевыпуск, отзыв); control-токены создаёт только `admin`, claims и привязка к Forgejo у существующего токена — только `admin` | ✅ | `fea/services/control.py`, `fea/static/app.js` |
+| Роль `user` добавляет/обновляет пользователей Forgejo, создаёт action-токены и видит/меняет только свои токены (имя/описание, перевыпуск, отзыв, удаление); control-токены создаёт только `admin`, claims и привязка к Forgejo у существующего токена — только `admin` | ✅ | `fea/services/control.py`, `fea/static/app.js` |
 | Аудит без секретов, endpoint только для `admin` | ✅ | `GET /api/v1/audit` |
 | Разделение плоскостей: action token не принимается в control API, control token — в action API | ✅ | `fea/auth.py` |
 
