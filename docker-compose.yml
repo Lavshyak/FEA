@@ -3,7 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: fea:0.2.3
+      tags:
+        - fea:0.2.4
+        - fea:latest
+    image: fea:0.2.4
     container_name: fea
     restart: unless-stopped
     ports:

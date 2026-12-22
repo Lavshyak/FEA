@@ -119,7 +119,8 @@ docker compose logs -f fea   # временный пароль admin печат�
 ```
 
 - Образ: `Dockerfile` (Python 3.12 slim, непривилегированный пользователь `fea`,
-  healthcheck на `/api/v1/healthz`).
+  healthcheck на `/api/v1/healthz`). Сборка получает теги `fea:<версия>`
+  (сейчас `fea:0.2.4`) и `fea:latest`.
 - Данные (`fea.db`) и ключ шифрования (`cookie.key`) лежат в `/data`
   (в `docker-compose.caddy.yml` — в volume `fea-data`; в `docker-compose.yml`
   можно раскомментировать отдельный volume `fea-data`). Если `FEA_ENCRYPTION_KEY`
