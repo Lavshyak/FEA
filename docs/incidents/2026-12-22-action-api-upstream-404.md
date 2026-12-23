@@ -1,8 +1,8 @@
 # Инцидент: FEA action API отдаёт 404 «Upstream resource not found» для репозиториев организации
 
-- **Статус:** открыт; **причина подтверждена** по логам FEA (2026-12-22
-  ~23:10 UTC): FEA запущена без Forgejo PAT (`token_configured=False`).
-  Ждём настройки `FEA_FORGEJO_TOKEN`/`forgejo_token` и прав команды `<BOTS_TEAM>`.
+- **Статус:** **закрыт (исправлено)** — проверено 2026-12-23 ~00:06 UTC:
+  PAT настроен, репозитории доступны, чтение и создание issue через FEA
+  работают (созданные ишуи authored by `<BOT>`).
 - **Область:** живой стенд FEA v0.2.0 → Forgejo 17.0.4.
 - **Влияние:** агент с action-токеном не может читать и создавать ишуи ни в одном
   из репозиториев организации, хотя сам action-токен валиден и `/api/v1/me`
@@ -123,6 +123,20 @@
   «Конкретные репозитории» команды `<BOTS_TEAM>` (сейчас там только
   `<REPO_FRONTEND>`).
 
+### Проверка после настройки PAT (2026-12-22 ~23:58 UTC)
+
+- Новый action-токен (`expires_at` ~00:07 UTC), `GET /api/v1/me` → `200`.
+- `GET <FEA_URL>/api/v1/repos/<ORG>/<REPO_FRONTEND>/issues?state=open&limit=3&type=issues`
+  → `200`, вернулись ишуи; `GET .../issues/27` → `200` (DTO FEA);
+  `GET .../labels` → `200 {"items":[]}`.
+- `GET .../repos/<ORG>/<REPO_BACKEND>/issues?...` и
+  `.../<REPO_THINKING>/issues?...` → по-прежнему `404 Upstream resource not
+  found`.
+- Вывод: PAT в FEA настроен и работает; осталось добавить `<REPO_BACKEND>` и
+  `<REPO_THINKING>` в доступ команды `<BOTS_TEAM>` (или перевести её на «Все
+  репозитории организации»). Запись (`POST`) через FEA не проверялась, чтобы
+  не создавать тестовый ишуй без запроса.
+
 ### Как исправить на стенде
 
 1. В Forgejo выпустить PAT от `<BOT>` с правом на issues (например,
@@ -202,6 +216,19 @@
       `Upstream resource not found`; не раскрывая лишних деталей наружу —
       сделано в `fea/forgejo/client.py` и `fea/forgejo/web.py`, покрыто
       тестами (`docs/findings.md`, п. 10).
+
+### Итоговая проверка (2026-12-23 ~00:06 UTC)
+
+- `GET /api/v1/me` → `200`; `GET .../issues` на `<REPO_FRONTEND>`,
+  `<REPO_BACKEND>`, `<REPO_THINKING>` → `200` на всех трёх.
+- Через FEA action API созданы 9 ишуев (`POST .../issues`) и обновлены их
+  тела (`PATCH .../issues/{index}`): все authored by `<BOT>`; всего в
+  репозиториях `<REPO_FRONTEND>` 29, `<REPO_BACKEND>` 13,
+  `<REPO_THINKING>` 1 ишуй.
+- Инцидент закрыт: причина (пустой `FEA_FORGEJO_TOKEN`) устранена, права
+  команды `<BOTS_TEAM>` дополнены. Связанная задача —
+  [`../tasks/2026-12-22-pat-in-web-ui.md`](../tasks/2026-12-22-pat-in-web-ui.md)
+  (управление PAT из web-UI, не реализовано).
 
 ## Что не делать
 
