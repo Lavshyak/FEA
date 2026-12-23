@@ -19,13 +19,12 @@ General Forgejo 17.0.4 facts for this repo live in `AGENTS_MEMORY_GLOBAL_IN_PROJ
 - При изменениях проекта поднимать версию (patch, если не оговорено иное) и синхронно обновлять `docker-compose.yml`, `docker-compose.caddy.yml` (`image` и `build.tags`: версия + `fea:latest`), `fea/__init__.py`, `pyproject.toml`, затем `python3 -m fea openapi --output docs/openapi.json` (версия попадает в OpenAPI).
 - Record found bugs/mismatches in `docs/findings.md`.
 
-## Open incident (live stand, 2026-12-22)
+## Resolved incident (live stand, 2026-12-22, closed 2026-12-23 ~00:06 UTC)
 
-- Full incident task: `docs/incidents/2026-12-22-action-api-upstream-404.md`.
-- FEA action token (`token_id <id>`, `forgejo_user_id <id>`, claims `<ORG>/*`, TTL ~10 min) authenticates (`/me` 200), but GET/POST issue endpoints for `<REPO_FRONTEND>`, `<REPO_BACKEND>`, `<REPO_THINKING>` return `404 NOT_FOUND "Upstream resource not found"`.
-- Confirmed by FEA logs 2026-12-22 ~23:10 UTC: standalone warning `Forgejo API token is not configured (forgejo_token/FEA_FORGEJO_TOKEN); private repositories and write operations will fail`; upstream GET `http://forgejo:3000/api/v1/repos/...` -> 404 with `token_configured=False` (anonymous request to private repo). `forgejo_base_url` is fine. Fix: set `FEA_FORGEJO_TOKEN` (PAT of bot) in `.env` / compose env, recreate container; plus add `<REPO_BACKEND>`/`<REPO_THINKING>` to team `<BOTS_TEAM>` specific repositories (only `<REPO_FRONTEND>` there). Details/placeholders in incident file.
-- Placeholders `<...>` match `docs/incidents/2026-12-22-action-api-upstream-404.md`; concrete stand values (URLs, org/repo/bot/user names) are environment-specific and must not be stored in the repo.
-- Code-side diagnostics added 2026-12-22: `forgejo_base_url` strips trailing `/api/v1` (warn), empty `forgejo_token` warns at startup, upstream API/web errors log method/URL/status/`token_configured`/body snippet while response stays generic; tests in `TestForgejoBaseUrlAndDiagnostics`. Issue REST endpoints use global `forgejo_token` only (`forgejo_user_id` is web-adapter only). httpx 0.28 preserves `base_url` subpath with leading-`/` request paths. Most likely quick checks on stand: `FEA_FORGEJO_TOKEN` empty (private repo unauthenticated -> Forgejo 404) or `forgejo_base_url` ending `/api/v1`.
+- Full incident task: `docs/incidents/2026-12-22-action-api-upstream-404.md` (status: closed, masked placeholders `<...>`).
+- Cause: FEA had no Forgejo PAT (`FEA_FORGEJO_TOKEN` empty -> `token_configured=False`, anonymous -> Forgejo 404 on private repos); also team `<BOTS_TEAM>` specific repositories only listed `<REPO_FRONTEND>`.
+- Fixed on stand: PAT configured, repos added to team. Verified 2026-12-23 ~00:06 UTC: GET issues on all 3 repos 200; POST + PATCH 9 issues via FEA worked, authored by `<BOT>`. Action token TTL ~10 min.
+- Code-side diagnostics added 2026-12-22: `forgejo_base_url` strips trailing `/api/v1` (warn), empty `forgejo_token` warns at startup, upstream API/web errors log method/URL/status/`token_configured`/body snippet while response stays generic; tests in `TestForgejoBaseUrlAndDiagnostics`. Issue REST endpoints use global `forgejo_token` only (`forgejo_user_id` is web-adapter only) — per-user PAT / UI task: `docs/tasks/2026-12-22-pat-in-web-ui.md` (open, not implemented).
 - Do not bypass with personal Forgejo token (`fj`) without asking user first.
 
 ## Forgejo 17.0.4 specifics
