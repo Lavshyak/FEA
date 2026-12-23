@@ -36,6 +36,70 @@ class TestForgejoModeApi(FEATestBase):
                 {"repo": "app", "column_id": 2},
             ),
             ("get", "/api/v1/users/alice/projects", None),
+            ("post", "/api/v1/orgs/Acme/projects", {"title": "X"}),
+            (
+                "patch",
+                "/api/v1/orgs/Acme/projects/1",
+                {"title": "X"},
+            ),
+            ("delete", "/api/v1/orgs/Acme/projects/1", None),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns",
+                {"title": "X"},
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns/move",
+                {"column_ids": [1, 2]},
+            ),
+            (
+                "put",
+                "/api/v1/orgs/Acme/projects/1/columns/1",
+                {"title": "X"},
+            ),
+            (
+                "delete",
+                "/api/v1/orgs/Acme/projects/1/columns/1",
+                None,
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns/1/default",
+                None,
+            ),
+            ("post", "/api/v1/users/alice/projects", {"title": "X"}),
+            (
+                "patch",
+                "/api/v1/users/alice/projects/2",
+                {"state": "closed"},
+            ),
+            ("delete", "/api/v1/users/alice/projects/2", None),
+            (
+                "post",
+                "/api/v1/users/alice/projects/2/columns",
+                {"title": "X"},
+            ),
+            (
+                "post",
+                "/api/v1/users/alice/projects/2/columns/move",
+                {"column_ids": [1]},
+            ),
+            (
+                "put",
+                "/api/v1/users/alice/projects/2/columns/1",
+                {"title": "X"},
+            ),
+            (
+                "delete",
+                "/api/v1/users/alice/projects/2/columns/1",
+                None,
+            ),
+            (
+                "post",
+                "/api/v1/users/alice/projects/2/columns/1/default",
+                None,
+            ),
         ):
             kwargs = {"headers": self.auth}
             if payload is not None:
@@ -137,6 +201,72 @@ class TestForgejoModeWeb(FEATestBase):
         )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.json()["removed"])
+
+    def test_web_mode_project_and_column_management(self):
+        token, _ = self.create_token(
+            """
+expiresAt: 2099-01-01T00:00:00Z
+projects: ["Acme/*"]
+project.read: r
+project.create: w
+project.update: w
+project.delete: w
+project.column.create: w
+project.column.update: w
+project.column.delete: w
+project.column.move: w
+project.column.default: w
+""",
+            name="web-mgmt",
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects",
+            headers=headers,
+            json={"title": "WebBoard", "template_type": "none"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        project_id = r.json()["id"]
+        self.assertEqual(project_id, 2)
+
+        r = self.client.post(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns",
+            headers=headers,
+            json={"title": "Todo", "color": "#123456"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        column_id = r.json()["id"]
+        self.assertTrue(r.json()["default"])
+
+        r = self.client.put(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/{column_id}",
+            headers=headers,
+            json={"title": "Done"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["title"], "Done")
+
+        r = self.client.patch(
+            f"/api/v1/orgs/Acme/projects/{project_id}",
+            headers=headers,
+            json={"state": "closed"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["state"], "closed")
+
+        r = self.client.delete(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/{column_id}",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 409, r.text)
+        r = self.client.delete(
+            f"/api/v1/orgs/Acme/projects/{project_id}", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("/Acme/-/projects/new", self.mock.web_paths)
+        self.assertIn(
+            f"/Acme/-/projects/{project_id}/{column_id}", self.mock.web_paths
+        )
 
     def test_web_mode_rejects_pull_request_via_issue_info(self):
         self.mock.add_issue("Acme", "app", "A pull", pull_request=True)

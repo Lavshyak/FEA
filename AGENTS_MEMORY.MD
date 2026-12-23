@@ -1,6 +1,6 @@
 # AGENTS_MEMORY
 
-FEA **v0.2** (`0.2.6`) — action-based gateway in front of Forgejo 17.0.4 on Python/FastAPI + SQLite. This file stores only non-trivial facts and gotchas hard to recover from code. Do not add edit history/dates here; current limitations are in `README.md` ("Статус"), fixed findings in `docs/findings.md`, browser route catalog in `docs/forgejo-browser-api.md`.
+FEA **v0.2** (`0.2.8`) — action-based gateway in front of Forgejo 17.0.4 on Python/FastAPI + SQLite. This file stores only non-trivial facts and gotchas hard to recover from code. Do not add edit history/dates here; current limitations are in `README.md` ("Статус"), fixed findings in `docs/findings.md`, browser route catalog in `docs/forgejo-browser-api.md`.
 
 General Forgejo 17.0.4 facts for this repo live in `AGENTS_MEMORY_GLOBAL_IN_PROJECT/forgejo-17.0.4.md` (token scopes, cross-origin/cookies, projects/browser routes, internal issue IDs).
 
@@ -13,7 +13,7 @@ General Forgejo 17.0.4 facts for this repo live in `AGENTS_MEMORY_GLOBAL_IN_PROJ
     python3 -m unittest discover -s tests -v
   ```
 
-  Requires running Forgejo (`127.0.0.1:3002`) and FEA (`127.0.0.1:18088`); restart the FEA process after code edits. Without the stand, plain `python3 -m unittest discover -s tests` gives 102 tests, OK (13 skipped) — not a full live check. `FEA_E2E_ISOLATED=0` disables isolated rate-limit/`forgejo_mode` checks. Verified on the local disposable stand (Forgejo 17.0.4 + FEA): full run gives 102 tests, OK, 0 skipped.
+  Requires running Forgejo (`127.0.0.1:3002`) and FEA (`127.0.0.1:18088`); restart the FEA process after code edits. Without the stand, plain `python3 -m unittest discover -s tests` gives 114 tests, OK (15 skipped) — not a full live check. `FEA_E2E_ISOLATED=0` disables isolated rate-limit/`forgejo_mode` checks. Verified on the local disposable stand (Forgejo 17.0.4 + FEA): full run gives 114 tests, OK, 0 skipped.
 - After changing descriptions/schemas in `fea/app.py` or `fea/schemas.py`, regenerate `docs/openapi.json`: `python3 -m fea openapi --output docs/openapi.json`. `test_openapi_artifact_is_committed_and_current` checks the artifact.
 - `--config` for the CLI goes before the subcommand: `python3 -m fea --config ... serve`.
 - При изменениях проекта поднимать версию (patch, если не оговорено иное) и синхронно обновлять `docker-compose.yml`, `docker-compose.caddy.yml` (`image` и `build.tags`: версия + `fea:latest`), `fea/__init__.py`, `pyproject.toml`, затем `python3 -m fea openapi --output docs/openapi.json` (версия попадает в OpenAPI).
@@ -30,11 +30,20 @@ General Forgejo 17.0.4 facts for this repo live in `AGENTS_MEMORY_GLOBAL_IN_PROJ
 ## Forgejo 17.0.4 specifics
 
 - General Forgejo 17.0.4 behavior (token scopes, cross-origin/cookies, projects/browser routes, internal issue IDs) is in `AGENTS_MEMORY_GLOBAL_IN_PROJECT/forgejo-17.0.4.md`. FEA-specific `docs/forgejo-notes.md` has scope/no-projects-API context.
+- Deployment URL prefix (`ROOT_URL` with path, e.g. `/dev/forgejo`): HTML links in Forgejo pages carry that prefix while FEA may call Forgejo at internal root. `fea/forgejo/parse.py` regexes match the route tail allowing any leading path segments; parsed owner is checked against the expected project owner (`parse_board(html, owner=...)`), and cards of another owner get no `repo_owner`/`repo` and are dropped by `_card_allowed`. Mock: `MockForgejo.href_prefix`.
+- Private Forgejo web pages answer `404` (not `302 /user/login`) when the cookie session is invalid. `WebSessionManager.request` on `404` calls `check_session` (`GET /user/settings`): invalid -> cookie marked `expired` + `503 UPSTREAM_SESSION_EXPIRED`; valid -> `404 Project not found`. Mock: `MockForgejo.web_hide_unauthorized`.
 - `docs/forgejo-browser-api.md` + CSV/JSON generated from Forgejo `v17.0.4` (`routers/web/web.go` etc.): 750 unique `method+path`, 33 categories, no `other`. Do not edit `docs/forgejo-browser-api.md`, `docs/forgejo-browser-routes.csv/json` by hand. Manual extraction adds `POST /-/fetch-redirect`; do not confuse with `/api/v1`, `/api/packages`, `/api/actions*`, `/v2` and install routes — they are not in the 750.
+
+## Project/column management (v0.2.8)
+
+- Web routes in Forgejo 17.0.4: create `POST /{owner}/-/projects/new` returns 303 without id -> FEA diffs project list (title filter, open/closed) before/after; edit `POST /{owner}/-/projects/{id}/edit` form `title`, `content`, `card_type` (edit form has hidden `card_type`); status `POST .../{id}/open` or `/close` (state values are `open`/`closed`, route suffix is `open`/`close`); delete `POST .../{id}/delete`.
+- Columns: create `POST .../{id}` form `title`,`color` (`color` only 6-digit `#rrggbb`; `#rgb` or non-hex makes Forgejo return HTTP 500); edit `PUT .../{id}/{columnID}` form `title`,`color` (JSON/form `sorting` causes HTTP 500); delete `DELETE .../{id}/{columnID}` (deleting the default column returns HTTP 500 in Forgejo -> FEA pre-checks and returns 409 CONFLICT); default `POST .../{id}/{columnID}/default`; reorder `POST .../{id}/move` JSON `{"columns":[{"columnID":N,"sorting":i},...]}` (FEA API takes full `column_ids` permutation).
+- Board parser reads `state` from status button (`close`=>open, `open`=>closed), column `data-sorting`, color from inline style `background`, `default` = absence of `default-project-column-show` link. `WebSessionManager.request(..., allow_redirect=True)` returns `(status, location)` for non-login 3xx; all management ops verify by re-reading board/list/edit form and return `502 UPSTREAM_ERROR` if unconfirmed.
+- Live test cleanup must delete created projects via FEA (no Projects REST API); disposable projects under Acme/feabot.
 
 ## Claims and allowlists
 
-- `fea/claims.py`: `ACTION_KINDS` is the single source of truth and covers exactly `KNOWN_ACTIONS` (checked at import). Categories are only `read` and `write`; `issue.update` is write-only (reading needs `issue.read: r`).
+- `fea/claims.py`: `ACTION_KINDS` is the single source of truth and covers exactly `KNOWN_ACTIONS` (checked at import). Categories are only `read` and `write`; `issue.update` is write-only (reading needs `issue.read: r`). Project management claims are write-only: `project.create/update/delete`, `project.column.create/update/delete/move/default`; `project.read`/`project.issue.list` stay read-only. `project.create` authorizes by new project title (`Owner/Title` or `Owner/*`), because id is not known before creation.
 - Value normalization on parse/save (not an error, so old tokens do not break authentication):
   - read-only: `rw` -> `r`, `w` dropped;
   - write-only: `rw` -> `w`, `r` dropped;

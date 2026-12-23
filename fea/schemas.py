@@ -1,8 +1,29 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _strip_nonempty_title(value: str) -> str:
+    text = value.strip()
+    if not text:
+        raise ValueError("title must not be blank")
+    return text
+
+
+def _normalize_hex_color(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if not _HEX_COLOR_RE.match(text):
+        raise ValueError("color must be a hex color in #rrggbb format such as #c320f6")
+    return text.lower()
 
 
 class IssueCreate(BaseModel):
@@ -36,6 +57,55 @@ class CommentUpdate(BaseModel):
 
 class LabelsRequest(BaseModel):
     labels: list[int | str] = Field(default_factory=list, max_length=100)
+
+
+class ProjectCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    description: str = Field(default="", max_length=65536)
+    template_type: Literal["none", "basic_kanban", "bug_triage"] = "none"
+    card_type: Literal["text_only", "images_and_text"] = "images_and_text"
+
+    _validate_title = field_validator("title")(_strip_nonempty_title)
+
+
+class ProjectUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=65536)
+    card_type: Literal["text_only", "images_and_text"] | None = None
+    state: Literal["open", "closed"] | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _strip_nonempty_title(value)
+
+
+class ProjectColumnCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    color: str | None = Field(default=None, max_length=7)
+
+    _validate_title = field_validator("title")(_strip_nonempty_title)
+    _validate_color = field_validator("color")(_normalize_hex_color)
+
+
+class ProjectColumnUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=100)
+    color: str | None = Field(default=None, max_length=7)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _strip_nonempty_title(value)
+
+    _validate_color = field_validator("color")(_normalize_hex_color)
+
+
+class ProjectColumnsMove(BaseModel):
+    column_ids: list[int] = Field(min_length=1, max_length=100)
 
 
 class ProjectIssueAdd(BaseModel):
@@ -277,6 +347,13 @@ class ProjectColumnOut(BaseModel):
     id: int = Field(description="ID колонки.")
     title: str = Field(description="Название колонки.")
     sorting: int = Field(default=0, description="Порядок колонки на доске.")
+    color: str | None = Field(
+        default=None, description="Цвет колонки в формате `#rrggbb`, если задан."
+    )
+    default: bool = Field(
+        default=False,
+        description="Является ли колонка колонкой по умолчанию для новых карточек.",
+    )
     issues: list[ProjectCardOut] = Field(
         default_factory=list, description="Карточки ишуев в колонке."
     )
@@ -286,6 +363,7 @@ class BoardOut(BaseModel):
     id: int = Field(description="ID проекта.")
     owner: str = Field(description="Владелец проекта: пользователь или организация.")
     title: str = Field(description="Название проекта.")
+    state: str = Field(default="open", description="`open` или `closed`.")
     columns: list[ProjectColumnOut] = Field(
         default_factory=list, description="Колонки доски в порядке отображения."
     )
@@ -326,6 +404,17 @@ class ProjectRemovalOut(BaseModel):
     removed: bool = Field(
         description="`true`, если карточка была в проекте и удалена; `false` — её там не было."
     )
+
+
+class ProjectDeletedOut(BaseModel):
+    project_id: int = Field(description="ID проекта.")
+    deleted: bool = Field(description="`true`, если проект удалён.")
+
+
+class ProjectColumnDeletedOut(BaseModel):
+    project_id: int = Field(description="ID проекта.")
+    column_id: int = Field(description="ID колонки.")
+    deleted: bool = Field(description="`true`, если колонка удалена.")
 
 
 # ---- FEA users, sessions, control plane responses -----------------------

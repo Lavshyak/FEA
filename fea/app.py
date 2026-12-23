@@ -64,6 +64,13 @@ from .schemas import (
     MeOut,
     PasswordChangeRequest,
     PasswordChangedOut,
+    ProjectColumnCreate,
+    ProjectColumnDeletedOut,
+    ProjectColumnOut,
+    ProjectColumnUpdate,
+    ProjectColumnsMove,
+    ProjectCreate,
+    ProjectDeletedOut,
     ProjectIssueAdd,
     ProjectIssueMove,
     ProjectIssuesOut,
@@ -71,6 +78,7 @@ from .schemas import (
     ProjectOut,
     ProjectRemovalOut,
     ProjectCardOut,
+    ProjectUpdate,
     SessionOut,
     TokenCreate,
     TokenCreatedOut,
@@ -435,6 +443,7 @@ def create_app(
 
     if web_manager is None and settings.forgejo_mode != "api":
         web_manager = WebSessionManager(settings, db)
+
     if settings.forgejo_mode == "api":
         web_manager = None
     app.state.fea = AppState(
@@ -1683,6 +1692,193 @@ def create_app(
             get_app_state(request), ctx, org, project_id, issue_index, payload
         )
 
+
+    @app.post(
+        "/api/v1/orgs/{org}/projects",
+        tags=["projects"],
+        summary="Создать проект организации",
+        description=(
+            "Создаёт проект через web-маршрут Forgejo `POST /{org}/-/projects/new`. "
+            "Требует claim `project.create`; allowlist `projects` проверяется по "
+            "заголовку нового проекта (`org/Title` или `org/*`). FEA находит id "
+            "созданного проекта по списку проектов и возвращает его DTO."
+        ),
+        response_model=ProjectOut,
+        status_code=201,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def create_project(
+        request: Request,
+        org: str,
+        payload: ProjectCreate,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.create_project(
+            get_app_state(request), ctx, org, payload
+        )
+
+    @app.patch(
+        "/api/v1/orgs/{org}/projects/{project_id}",
+        tags=["projects"],
+        summary="Изменить проект организации",
+        description=(
+            "Меняет `title`, `description`, `card_type` (web-форма редактирования) "
+            "и/или `state` (`open`/`closed`) проекта. Требует claim "
+            "`project.update` и доступ к проекту; результат проверяется повторным "
+            "чтением доски и формы редактирования."
+        ),
+        response_model=BoardOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def update_project(
+        request: Request,
+        org: str,
+        project_id: int,
+        payload: ProjectUpdate,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.update_project(
+            get_app_state(request), ctx, org, project_id, payload
+        )
+
+    @app.delete(
+        "/api/v1/orgs/{org}/projects/{project_id}",
+        tags=["projects"],
+        summary="Удалить проект организации",
+        description=(
+            "Удаляет проект через web-маршрут `POST /{org}/-/projects/{id}/delete` "
+            "и проверяет, что проект исчез из списков open/closed. Требует claim "
+            "`project.delete` и доступ к проекту."
+        ),
+        response_model=ProjectDeletedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def delete_project(
+        request: Request,
+        org: str,
+        project_id: int,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.delete_project(
+            get_app_state(request), ctx, org, project_id
+        )
+
+    @app.post(
+        "/api/v1/orgs/{org}/projects/{project_id}/columns",
+        tags=["projects"],
+        summary="Создать колонку проекта организации",
+        description=(
+            "Создаёт колонку (`title`, опциональный `color` в формате `#rrggbb`). "
+            "Требует claim `project.column.create` и доступ к проекту; результат "
+            "проверяется повторным чтением доски."
+        ),
+        response_model=ProjectColumnOut,
+        status_code=201,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def create_project_column(
+        request: Request,
+        org: str,
+        project_id: int,
+        payload: ProjectColumnCreate,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.create_project_column(
+            get_app_state(request), ctx, org, project_id, payload
+        )
+
+    @app.post(
+        "/api/v1/orgs/{org}/projects/{project_id}/columns/move",
+        tags=["projects"],
+        summary="Изменить порядок колонок проекта организации",
+        description=(
+            "Задаёт полный порядок колонок: `column_ids` должен перечислять все "
+            "колонки проекта ровно один раз. Требует claim `project.column.move`; "
+            "порядок проверяется повторным чтением доски."
+        ),
+        response_model=BoardOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def move_project_columns(
+        request: Request,
+        org: str,
+        project_id: int,
+        payload: ProjectColumnsMove,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.move_project_columns(
+            get_app_state(request), ctx, org, project_id, payload
+        )
+
+    @app.put(
+        "/api/v1/orgs/{org}/projects/{project_id}/columns/{column_id}",
+        tags=["projects"],
+        summary="Изменить колонку проекта организации",
+        description=(
+            "Меняет `title` и/или `color` колонки (пустой `color`/`null` очищает "
+            "цвет). Требует claim `project.column.update` и доступ к проекту; "
+            "результат проверяется повторным чтением доски."
+        ),
+        response_model=ProjectColumnOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def update_project_column(
+        request: Request,
+        org: str,
+        project_id: int,
+        column_id: int,
+        payload: ProjectColumnUpdate,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.update_project_column(
+            get_app_state(request), ctx, org, project_id, column_id, payload
+        )
+
+    @app.delete(
+        "/api/v1/orgs/{org}/projects/{project_id}/columns/{column_id}",
+        tags=["projects"],
+        summary="Удалить колонку проекта организации",
+        description=(
+            "Удаляет колонку и проверяет её отсутствие на доске. Требует claim "
+            "`project.column.delete` и доступ к проекту."
+        ),
+        response_model=ProjectColumnDeletedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def delete_project_column(
+        request: Request,
+        org: str,
+        project_id: int,
+        column_id: int,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.delete_project_column(
+            get_app_state(request), ctx, org, project_id, column_id
+        )
+
+    @app.post(
+        "/api/v1/orgs/{org}/projects/{project_id}/columns/{column_id}/default",
+        tags=["projects"],
+        summary="Сделать колонку проекта организации колонкой по умолчанию",
+        description=(
+            "Назначает колонку колонкой по умолчанию для новых карточек. Требует "
+            "claim `project.column.default` и доступ к проекту; результат "
+            "проверяется повторным чтением доски."
+        ),
+        response_model=ProjectColumnOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def set_default_project_column(
+        request: Request,
+        org: str,
+        project_id: int,
+        column_id: int,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.set_default_project_column(
+            get_app_state(request), ctx, org, project_id, column_id
+        )
+
     # ---- user-level projects -------------------------------------------
 
     @app.get(
@@ -1837,6 +2033,184 @@ def create_app(
     ) -> dict[str, Any]:
         return project_service.move_issue_in_project(
             get_app_state(request), ctx, username, project_id, issue_index, payload
+        )
+
+    @app.post(
+        "/api/v1/users/{username}/projects",
+        tags=["projects"],
+        summary="Создать проект пользователя",
+        description=(
+            "Создаёт проект уровня пользователя Forgejo через web-маршрут "
+            "`POST /{username}/-/projects/new`. Требует claim `project.create`; "
+            "allowlist `projects` проверяется по заголовку нового проекта."
+        ),
+        response_model=ProjectOut,
+        status_code=201,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def create_user_project(
+        request: Request,
+        username: str,
+        payload: ProjectCreate,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.create_project(
+            get_app_state(request), ctx, username, payload
+        )
+
+    @app.patch(
+        "/api/v1/users/{username}/projects/{project_id}",
+        tags=["projects"],
+        summary="Изменить проект пользователя",
+        description=(
+            "Меняет `title`, `description`, `card_type` и/или `state` проекта "
+            "пользователя. Требует claim `project.update` и доступ к проекту."
+        ),
+        response_model=BoardOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def update_user_project(
+        request: Request,
+        username: str,
+        project_id: int,
+        payload: ProjectUpdate,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.update_project(
+            get_app_state(request), ctx, username, project_id, payload
+        )
+
+    @app.delete(
+        "/api/v1/users/{username}/projects/{project_id}",
+        tags=["projects"],
+        summary="Удалить проект пользователя",
+        description=(
+            "Удаляет проект пользователя и проверяет, что он исчез из списков. "
+            "Требует claim `project.delete` и доступ к проекту."
+        ),
+        response_model=ProjectDeletedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def delete_user_project(
+        request: Request,
+        username: str,
+        project_id: int,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.delete_project(
+            get_app_state(request), ctx, username, project_id
+        )
+
+    @app.post(
+        "/api/v1/users/{username}/projects/{project_id}/columns",
+        tags=["projects"],
+        summary="Создать колонку проекта пользователя",
+        description=(
+            "Создаёт колонку проекта пользователя (`title`, опциональный `color`). "
+            "Требует claim `project.column.create` и доступ к проекту."
+        ),
+        response_model=ProjectColumnOut,
+        status_code=201,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def create_user_project_column(
+        request: Request,
+        username: str,
+        project_id: int,
+        payload: ProjectColumnCreate,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.create_project_column(
+            get_app_state(request), ctx, username, project_id, payload
+        )
+
+    @app.post(
+        "/api/v1/users/{username}/projects/{project_id}/columns/move",
+        tags=["projects"],
+        summary="Изменить порядок колонок проекта пользователя",
+        description=(
+            "Задаёт полный порядок колонок (`column_ids` — все колонки проекта "
+            "ровно один раз). Требует claim `project.column.move`."
+        ),
+        response_model=BoardOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def move_user_project_columns(
+        request: Request,
+        username: str,
+        project_id: int,
+        payload: ProjectColumnsMove,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.move_project_columns(
+            get_app_state(request), ctx, username, project_id, payload
+        )
+
+    @app.put(
+        "/api/v1/users/{username}/projects/{project_id}/columns/{column_id}",
+        tags=["projects"],
+        summary="Изменить колонку проекта пользователя",
+        description=(
+            "Меняет `title` и/или `color` колонки проекта пользователя. Требует "
+            "claim `project.column.update` и доступ к проекту."
+        ),
+        response_model=ProjectColumnOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def update_user_project_column(
+        request: Request,
+        username: str,
+        project_id: int,
+        column_id: int,
+        payload: ProjectColumnUpdate,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.update_project_column(
+            get_app_state(request), ctx, username, project_id, column_id, payload
+        )
+
+    @app.delete(
+        "/api/v1/users/{username}/projects/{project_id}/columns/{column_id}",
+        tags=["projects"],
+        summary="Удалить колонку проекта пользователя",
+        description=(
+            "Удаляет колонку проекта пользователя. Требует claim "
+            "`project.column.delete` и доступ к проекту."
+        ),
+        response_model=ProjectColumnDeletedOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def delete_user_project_column(
+        request: Request,
+        username: str,
+        project_id: int,
+        column_id: int,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.delete_project_column(
+            get_app_state(request), ctx, username, project_id, column_id
+        )
+
+    @app.post(
+        "/api/v1/users/{username}/projects/{project_id}/columns/{column_id}/default",
+        tags=["projects"],
+        summary="Сделать колонку проекта пользователя колонкой по умолчанию",
+        description=(
+            "Назначает колонку колонкой по умолчанию. Требует claim "
+            "`project.column.default` и доступ к проекту."
+        ),
+        response_model=ProjectColumnOut,
+        responses=COMMON_ERROR_RESPONSES,
+    )
+    def set_default_user_project_column(
+        request: Request,
+        username: str,
+        project_id: int,
+        column_id: int,
+        ctx: TokenContext = Depends(authenticate_action),
+    ) -> dict[str, Any]:
+        return project_service.set_default_project_column(
+            get_app_state(request), ctx, username, project_id, column_id
         )
 
     if settings.forgejo_mode == "api":

@@ -1806,6 +1806,291 @@ class TestLiveProjects(LiveE2EBase):
         self.assertFalse(r.json()["removed"])
 
 
+    def test_project_and_column_management_lifecycle(self) -> None:
+        ctx = self.ctx
+        marker = ctx.unique("managed-project")
+        renamed = ctx.unique("renamed-project")
+        token = ctx.create_token(
+            self,
+            name=ctx.unique("project-mgmt"),
+            claims_yaml=make_claims(
+                projects=["Acme/*"],
+                actions={
+                    "project.read": "r",
+                    "project.create": "w",
+                    "project.update": "w",
+                    "project.delete": "w",
+                    "project.column.create": "w",
+                    "project.column.update": "w",
+                    "project.column.delete": "w",
+                    "project.column.move": "w",
+                    "project.column.default": "w",
+                },
+            ),
+        )
+        headers = ctx.bearer(token["token"])
+        known_ids: set[int] = set()
+        known_titles: set[str] = {marker, renamed}
+
+        def cleanup_projects() -> None:
+            for project_id in list(known_ids):
+                with contextlib.suppress(Exception):
+                    ctx.fea.delete(
+                        f"/api/v1/orgs/Acme/projects/{project_id}",
+                        headers=headers,
+                    )
+            for title in list(known_titles):
+                with contextlib.suppress(Exception):
+                    response = ctx.fea.get(
+                        "/api/v1/orgs/Acme/projects",
+                        headers=headers,
+                        params={"state": "all", "q": title},
+                    )
+                    if response.status_code != 200:
+                        continue
+                    for item in response.json().get("items", []):
+                        if item.get("title") == title:
+                            ctx.fea.delete(
+                                f"/api/v1/orgs/Acme/projects/{item['id']}",
+                                headers=headers,
+                            )
+
+        self.addCleanup(cleanup_projects)
+
+        r = ctx.fea.post(
+            "/api/v1/orgs/Acme/projects",
+            headers=headers,
+            json={
+                "title": marker,
+                "description": "Managed project",
+                "template_type": "none",
+                "card_type": "images_and_text",
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        project = r.json()
+        project_id = int(project["id"])
+        known_ids.add(project_id)
+        self.assertEqual(project["owner"], "Acme")
+        self.assertEqual(project["title"], marker)
+        self.assertEqual(project["state"], "open")
+        self.assertTrue(project["url"].endswith(f"/Acme/-/projects/{project_id}"))
+
+        r = ctx.fea.get(f"/api/v1/orgs/Acme/projects/{project_id}", headers=headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        board = r.json()
+        self.assertEqual(board["title"], marker)
+        self.assertEqual(board["state"], "open")
+        self.assertEqual(board["columns"], [])
+
+        r = ctx.fea.post(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns",
+            headers=headers,
+            json={"title": "Todo", "color": "#112233"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        first = r.json()
+        first_id = int(first["id"])
+        self.assertEqual(first["title"], "Todo")
+        self.assertEqual(first["color"], "#112233")
+        self.assertTrue(first["default"])
+
+        r = ctx.fea.post(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns",
+            headers=headers,
+            json={"title": "Doing", "color": "#ABCDEF"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        second = r.json()
+        second_id = int(second["id"])
+        self.assertEqual(second["color"], "#abcdef")
+        self.assertFalse(second["default"])
+
+        r = ctx.fea.put(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/{first_id}",
+            headers=headers,
+            json={"title": "Todo updated", "color": "#AABBCC"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["title"], "Todo updated")
+        self.assertEqual(r.json()["color"], "#aabbcc")
+        r = ctx.fea.put(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/{first_id}",
+            headers=headers,
+            json={"color": None},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIsNone(r.json()["color"])
+
+        r = ctx.fea.post(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/{second_id}/default",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["default"])
+        r = ctx.fea.get(f"/api/v1/orgs/Acme/projects/{project_id}", headers=headers)
+        defaults = {item["id"]: item["default"] for item in r.json()["columns"]}
+        self.assertTrue(defaults[second_id])
+        self.assertFalse(defaults[first_id])
+
+        r = ctx.fea.post(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/move",
+            headers=headers,
+            json={"column_ids": [second_id, first_id]},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            [item["id"] for item in r.json()["columns"]],
+            [second_id, first_id],
+        )
+        self.assertEqual(
+            [item["sorting"] for item in r.json()["columns"]], [0, 1]
+        )
+
+        r = ctx.fea.patch(
+            f"/api/v1/orgs/Acme/projects/{project_id}",
+            headers=headers,
+            json={
+                "title": renamed,
+                "description": "Updated description",
+                "card_type": "text_only",
+            },
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["title"], renamed)
+        self.assertEqual(r.json()["state"], "open")
+
+        r = ctx.fea.patch(
+            f"/api/v1/orgs/Acme/projects/{project_id}",
+            headers=headers,
+            json={"state": "closed"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["state"], "closed")
+        r = ctx.fea.get(
+            "/api/v1/orgs/Acme/projects",
+            headers=headers,
+            params={"state": "closed", "q": renamed},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn(project_id, [item["id"] for item in r.json()["items"]])
+        r = ctx.fea.patch(
+            f"/api/v1/orgs/Acme/projects/{project_id}",
+            headers=headers,
+            json={"state": "open"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["state"], "open")
+
+        r = ctx.fea.delete(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/{second_id}",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertEqual(r.json()["error"]["code"], "CONFLICT")
+        r = ctx.fea.post(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/{first_id}/default",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        r = ctx.fea.delete(
+            f"/api/v1/orgs/Acme/projects/{project_id}/columns/{second_id}",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            r.json(),
+            {"project_id": project_id, "column_id": second_id, "deleted": True},
+        )
+        r = ctx.fea.get(f"/api/v1/orgs/Acme/projects/{project_id}", headers=headers)
+        self.assertEqual([item["id"] for item in r.json()["columns"]], [first_id])
+
+        r = ctx.fea.delete(
+            f"/api/v1/orgs/Acme/projects/{project_id}", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            r.json(), {"project_id": project_id, "deleted": True}
+        )
+        known_ids.discard(project_id)
+        self.assertEqual(
+            ctx.fea.get(
+                f"/api/v1/orgs/Acme/projects/{project_id}", headers=headers
+            ).status_code,
+            404,
+        )
+
+    def test_user_project_management_lifecycle(self) -> None:
+        ctx = self.ctx
+        marker = ctx.unique("user-managed-project")
+        token = ctx.create_token(
+            self,
+            name=ctx.unique("user-project-mgmt"),
+            claims_yaml=make_claims(
+                projects=["feabot/*"],
+                actions={
+                    "project.read": "r",
+                    "project.create": "w",
+                    "project.delete": "w",
+                    "project.column.create": "w",
+                },
+            ),
+        )
+        headers = ctx.bearer(token["token"])
+        known_ids: set[int] = set()
+
+        def cleanup_projects() -> None:
+            for project_id in list(known_ids):
+                with contextlib.suppress(Exception):
+                    ctx.fea.delete(
+                        f"/api/v1/users/feabot/projects/{project_id}",
+                        headers=headers,
+                    )
+            with contextlib.suppress(Exception):
+                response = ctx.fea.get(
+                    "/api/v1/users/feabot/projects",
+                    headers=headers,
+                    params={"state": "all", "q": marker},
+                )
+                if response.status_code == 200:
+                    for item in response.json().get("items", []):
+                        if item.get("title") == marker:
+                            ctx.fea.delete(
+                                f"/api/v1/users/feabot/projects/{item['id']}",
+                                headers=headers,
+                            )
+
+        self.addCleanup(cleanup_projects)
+
+        r = ctx.fea.post(
+            "/api/v1/users/feabot/projects",
+            headers=headers,
+            json={"title": marker, "template_type": "none"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        project = r.json()
+        project_id = int(project["id"])
+        known_ids.add(project_id)
+        self.assertEqual(project["owner"], "feabot")
+        self.assertEqual(project["title"], marker)
+
+        r = ctx.fea.post(
+            f"/api/v1/users/feabot/projects/{project_id}/columns",
+            headers=headers,
+            json={"title": "Inbox"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json()["title"], "Inbox")
+        self.assertTrue(r.json()["default"])
+
+        r = ctx.fea.delete(
+            f"/api/v1/users/feabot/projects/{project_id}", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["deleted"])
+        known_ids.discard(project_id)
+
+
 # ---------------------------------------------------------------------------
 # Security guards / body limits / audit
 # ---------------------------------------------------------------------------

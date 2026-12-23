@@ -179,6 +179,7 @@ class WebSessionManager:
         form: dict[str, str] | None = None,
         json_body: Any = None,
         extra_headers: dict[str, str] | None = None,
+        allow_redirect: bool = False,
     ) -> tuple[int, str]:
         method = method.upper()
         if not path.startswith("/") or path.startswith("//") or "\\" in path:
@@ -239,8 +240,16 @@ class WebSessionManager:
             if "login" in location.lower():
                 self.mark_expired(forgejo_user_id)
                 raise session_expired("Upstream Forgejo session expired")
+            if allow_redirect:
+                return status, location
             raise upstream_error("Unexpected upstream redirect")
         if status == 404:
+            # Forgejo hides private pages with 404 when the web session is
+            # invalid/expired instead of redirecting to login. Verify the
+            # session so the caller gets UPSTREAM_SESSION_EXPIRED (and the
+            # stored cookie is marked expired) rather than a misleading
+            # "Project not found".
+            self.check_session(forgejo_user_id)
             raise not_found("Project not found")
         if status >= 500:
             raise upstream_error(f"Upstream returned HTTP {status}")

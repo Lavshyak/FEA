@@ -4,9 +4,9 @@ services:
       context: .
       dockerfile: Dockerfile
       tags:
-        - fea:0.2.6
+        - fea:0.2.8
         - fea:latest
-    image: fea:0.2.6
+    image: fea:0.2.8
     container_name: fea
     restart: unless-stopped
     ports:

@@ -33,6 +33,14 @@
 - `issue.comment.create`
 - `issue.update`
 - `project.read`
+- `project.create`
+- `project.update`
+- `project.delete`
+- `project.column.create`
+- `project.column.update`
+- `project.column.delete`
+- `project.column.move`
+- `project.column.default`
 - `project.issue.list`
 - `project.issue.add`
 - `project.issue.remove`
@@ -90,7 +98,7 @@ project.issue.add: w
 | Категория | Действия | Допустимые значения |
 |---|---|---|
 | read-only | `issue.read`, `issue.comment.read`, `issue.label.read`, `project.read`, `project.issue.list` | `r`, `x` |
-| write-only | `issue.create`, `issue.update`, `issue.delete`, `issue.comment.create`, `issue.comment.update`, `issue.comment.delete`, `issue.label.write`, `project.issue.add`, `project.issue.remove`, `project.issue.move` | `w`, `x` |
+| write-only | `issue.create`, `issue.update`, `issue.delete`, `issue.comment.create`, `issue.comment.update`, `issue.comment.delete`, `issue.label.write`, `project.create`, `project.update`, `project.delete`, `project.column.create`, `project.column.update`, `project.column.delete`, `project.column.move`, `project.column.default`, `project.issue.add`, `project.issue.remove`, `project.issue.move` | `w`, `x` |
 
 Нормализация при разборе: у read-only действий `rw` превращается в `r`, а
 `w` отбрасывается (не даёт прав); у write-only действий `rw` превращается в
@@ -143,10 +151,13 @@ project.issue.add: w
 | `issue.read` | `GET /repos/{owner}/{repo}/issues/{index}` | API |
 | `issue.create` | `POST /repos/{owner}/{repo}/issues` | API |
 | `issue.comment.create` | `POST /repos/{owner}/{repo}/issues/{index}/comments` | API |
-| `project.read` | список проектов организации | API (когда появится) / web |
-| `project.issue.list` | ишуи проекта (карточки фильтруются по `repos`) | API (когда появится) / web |
-| `project.issue.add` | добавление ишуя в проект/колонку | web-адаптер до появления API |
-| `project.issue.remove` | удаление карточки из проекта | web-адаптер до появления API |
+| `project.read` | список проектов и доска | web-адаптер (REST API проектов в 17.0.4 нет) |
+| `project.create` / `project.update` / `project.delete` | создание/изменение/удаление проекта | web-адаптер |
+| `project.column.create` / `project.column.update` / `project.column.delete` | создание/изменение/удаление колонки | web-адаптер |
+| `project.column.move` / `project.column.default` | порядок колонок / колонка по умолчанию | web-адаптер |
+| `project.issue.list` | ишуи проекта (карточки фильтруются по `repos`) | web-адаптер |
+| `project.issue.add` | добавление ишуя в проект/колонку | web-адаптер |
+| `project.issue.remove` | удаление карточки из проекта | web-адаптер |
 
 ## Upstream-аккаунт и ACL Forgejo
 

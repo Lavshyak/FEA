@@ -37,6 +37,14 @@ issue.comment.delete: w
 issue.label.read: r
 issue.label.write: w
 project.read: r
+project.create: w
+project.update: w
+project.delete: w
+project.column.create: w
+project.column.update: w
+project.column.delete: w
+project.column.move: w
+project.column.default: w
 project.issue.list: r
 project.issue.add: w
 project.issue.remove: w
@@ -888,6 +896,83 @@ project.issue.list: r
         )
         self.assertEqual(r.status_code, 502)
 
+    def test_projects_work_with_deployment_prefix_in_links(self):
+        self.mock.href_prefix = "/dev/forgejo"
+        self.mock.add_project("Acme", 2, "SecretBoard", [(1, "Todo")])
+        self.mock.add_repo("Acme", "secret")
+        app_issue = self.mock.add_issue("Acme", "app", "App issue")
+        secret_issue = self.mock.add_issue("Acme", "secret", "Secret issue")
+        self.mock.bind_issue("Acme", "app", 1, [app_issue["id"]])
+        self.mock.bind_issue("Acme", "secret", 1, [secret_issue["id"]])
+
+        r = self.client.get("/api/v1/orgs/Acme/projects", headers=self.auth)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            r.json()["items"],
+            [
+                {
+                    "id": 1,
+                    "owner": "Acme",
+                    "title": "Board",
+                    "state": "open",
+                    "url": "/dev/forgejo/Acme/-/projects/1",
+                }
+            ],
+        )
+
+        r = self.client.get("/api/v1/orgs/Acme/projects/1", headers=self.auth)
+        self.assertEqual(r.status_code, 200, r.text)
+        cards = r.json()["columns"][0]["issues"]
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0]["repo"], "Acme/app")
+        self.assertEqual(cards[0]["issue_index"], 1)
+        self.assertEqual(cards[0]["title"], "App issue")
+        self.assertEqual(cards[0]["url"], "/dev/forgejo/Acme/app/issues/1")
+
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects/1/issues",
+            headers=self.auth,
+            params={"repo": "app"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            [(c["repo"], c["issue_index"]) for c in r.json()["items"]],
+            [("Acme/app", 1)],
+        )
+
+        self.mock.add_issue("Acme", "app", "Second issue")
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects/1/issues",
+            headers=self.auth,
+            json={"repo": "app", "issue_index": 2},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertEqual(data["repo"], "Acme/app")
+        self.assertEqual(data["issue_index"], 2)
+        self.assertEqual(data["title"], "Second issue")
+        self.assertEqual(data["url"], "/dev/forgejo/Acme/app/issues/2")
+
+    def test_parsers_reject_links_of_another_owner(self):
+        from fea.forgejo.parse import parse_board, parse_projects_list
+
+        projects = parse_projects_list(
+            '<a href="/dev/forgejo/Other/-/projects/1">Board</a>', "Acme"
+        )
+        self.assertEqual(projects, [])
+        board = parse_board(
+            '<div class="project-column" data-id="1">'
+            '<span class="project-column-title-label">Todo</span>'
+            '<div class="issue-card" data-issue="1">'
+            '<a class="issue-card-title" href="/dev/forgejo/Other/app/issues/1">'
+            "Foreign issue</a></div></div>",
+            owner="Acme",
+        )
+        card = board["columns"][0]["cards"][0]
+        self.assertIsNone(card["repo_owner"])
+        self.assertIsNone(card["repo"])
+        self.assertIsNone(card["issue_index"])
+
     def test_expired_session_returns_503_and_marks_user(self):
         self.mock.session_valid = False
         r = self.client.get("/api/v1/orgs/Acme/projects", headers=self.auth)
@@ -897,6 +982,25 @@ project.issue.list: r
         self.assertEqual(user["status"], "expired")
         r2 = self.client.get("/api/v1/orgs/Acme/projects", headers=self.auth)
         self.assertEqual(r2.status_code, 503)
+
+    def test_web_404_with_expired_session_is_reported_as_session_expired(self):
+        # Private Forgejo pages answer 404 when the web session is invalid.
+        self.mock.web_hide_unauthorized = True
+        self.mock.session_valid = False
+        r = self.client.get("/api/v1/orgs/Acme/projects", headers=self.auth)
+        self.assertEqual(r.status_code, 503, r.text)
+        self.assertEqual(r.json()["error"]["code"], "UPSTREAM_SESSION_EXPIRED")
+        user = self.db.get_forgejo_user(int(self.fj_user["id"]))
+        self.assertEqual(user["status"], "expired")
+
+        # With a valid session a missing project still returns 404.
+        self.mock.session_valid = True
+        self.db.set_forgejo_user_status(int(self.fj_user["id"]), "active")
+        r = self.client.get("/api/v1/orgs/Acme/projects/99", headers=self.auth)
+        self.assertEqual(r.status_code, 404, r.text)
+        self.assertEqual(r.json()["error"]["code"], "NOT_FOUND")
+        user = self.db.get_forgejo_user(int(self.fj_user["id"]))
+        self.assertEqual(user["status"], "active")
 
     def test_project_permissions_and_scopes(self):
         # Без allowlist projects не разрешён ни один проект: список пуст,
@@ -986,6 +1090,530 @@ project.issue.add: w
             json={"repo": "app", "issue_index": 1},
         )
         self.assertEqual(r.status_code, 200, r.text)
+
+
+    def _mgmt_headers(self, projects, actions=None, *, name="mgmt"):
+        if actions is None:
+            actions = {
+                "project.read": "r",
+                "project.create": "w",
+                "project.update": "w",
+                "project.delete": "w",
+                "project.column.create": "w",
+                "project.column.update": "w",
+                "project.column.delete": "w",
+                "project.column.move": "w",
+                "project.column.default": "w",
+            }
+        lines = [
+            "expiresAt: 2099-01-01T00:00:00Z",
+            "projects: [" + ", ".join(f'"{item}"' for item in projects) + "]",
+        ]
+        lines.extend(f"{action}: {value}" for action, value in actions.items())
+        token, _ = self.create_token("\n".join(lines) + "\n", name=name)
+        return {"Authorization": f"Bearer {token}"}
+
+    def test_project_and_column_management_lifecycle(self):
+        headers = self._mgmt_headers(
+            ["Acme/Board", "Acme/NewBoard", "Acme/2"]
+        )
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects",
+            headers=headers,
+            json={
+                "title": "NewBoard",
+                "description": "Desc",
+                "template_type": "basic_kanban",
+                "card_type": "text_only",
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        created = r.json()
+        self.assertEqual(created["id"], 2)
+        self.assertEqual(created["owner"], "Acme")
+        self.assertEqual(created["title"], "NewBoard")
+        self.assertEqual(created["state"], "open")
+        self.assertEqual(created["url"], "/Acme/-/projects/2")
+        self.assertEqual(
+            self.mock.last_project_create_form,
+            {
+                "title": "NewBoard",
+                "content": "Desc",
+                "template_type": "basic_kanban",
+                "card_type": "text_only",
+            },
+        )
+        self.assertIn("/Acme/-/projects/new", self.mock.web_paths)
+
+        r = self.client.get("/api/v1/orgs/Acme/projects/2", headers=headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        board = r.json()
+        self.assertEqual(board["title"], "NewBoard")
+        self.assertEqual(board["state"], "open")
+        self.assertEqual(
+            [column["title"] for column in board["columns"]],
+            ["Backlog", "To do", "In progress", "Done"],
+        )
+        self.assertTrue(board["columns"][0]["default"])
+        self.assertFalse(board["columns"][1]["default"])
+        self.assertIsNone(board["columns"][0]["color"])
+        previous_default_id = board["columns"][0]["id"]
+
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects/2/columns",
+            headers=headers,
+            json={"title": "Review", "color": "#AABBCC"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        column = r.json()
+        column_id = column["id"]
+        self.assertEqual(column["title"], "Review")
+        self.assertEqual(column["color"], "#aabbcc")
+        self.assertFalse(column["default"])
+        self.assertEqual(column["issues"], [])
+        self.assertEqual(
+            self.mock.last_column_form, {"title": "Review", "color": "#aabbcc"}
+        )
+
+        r = self.client.put(
+            f"/api/v1/orgs/Acme/projects/2/columns/{column_id}",
+            headers=headers,
+            json={"title": "QA", "color": "#AABBCC"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["title"], "QA")
+        self.assertEqual(r.json()["color"], "#aabbcc")
+        r = self.client.put(
+            f"/api/v1/orgs/Acme/projects/2/columns/{column_id}",
+            headers=headers,
+            json={"color": None},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["title"], "QA")
+        self.assertIsNone(r.json()["color"])
+        self.assertEqual(self.mock.last_column_form["color"], "")
+
+        r = self.client.post(
+            f"/api/v1/orgs/Acme/projects/2/columns/{column_id}/default",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["default"])
+        paths_before = len(self.mock.web_paths)
+        r = self.client.post(
+            f"/api/v1/orgs/Acme/projects/2/columns/{column_id}/default",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertFalse(
+            any(
+                path.endswith(f"/columns/{column_id}/default")
+                for path in self.mock.web_paths[paths_before:]
+            )
+        )
+        r = self.client.get("/api/v1/orgs/Acme/projects/2", headers=headers)
+        defaults = {
+            item["id"]: item["default"] for item in r.json()["columns"]
+        }
+        self.assertTrue(defaults[column_id])
+        self.assertFalse(defaults[previous_default_id])
+
+        board = r.json()
+        original_ids = [item["id"] for item in board["columns"]]
+        reordered = list(reversed(original_ids))
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects/2/columns/move",
+            headers=headers,
+            json={"column_ids": reordered},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            [item["id"] for item in r.json()["columns"]], reordered
+        )
+        self.assertEqual(
+            [item["sorting"] for item in r.json()["columns"]],
+            list(range(len(reordered))),
+        )
+        self.assertEqual(
+            self.mock.last_columns_move,
+            {
+                "columns": [
+                    {"columnID": column_id, "sorting": index}
+                    for index, column_id in enumerate(reordered)
+                ]
+            },
+        )
+
+        r = self.client.patch(
+            "/api/v1/orgs/Acme/projects/2",
+            headers=headers,
+            json={
+                "title": "RenamedBoard",
+                "description": "New desc",
+                "card_type": "text_only",
+            },
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["title"], "RenamedBoard")
+        self.assertEqual(r.json()["state"], "open")
+        self.assertEqual(
+            self.mock.last_project_edit_form,
+            {
+                "title": "RenamedBoard",
+                "content": "New desc",
+                "card_type": "text_only",
+            },
+        )
+        r = self.client.patch(
+            "/api/v1/orgs/Acme/projects/2",
+            headers=headers,
+            json={"state": "closed"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["state"], "closed")
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects",
+            headers=headers,
+            params={"state": "closed"},
+        )
+        self.assertIn(2, [item["id"] for item in r.json()["items"]])
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects",
+            headers=headers,
+            params={"state": "open"},
+        )
+        self.assertNotIn(2, [item["id"] for item in r.json()["items"]])
+        r = self.client.patch(
+            "/api/v1/orgs/Acme/projects/2",
+            headers=headers,
+            json={"state": "open"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["state"], "open")
+
+        r = self.client.delete(
+            f"/api/v1/orgs/Acme/projects/2/columns/{column_id}",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertEqual(r.json()["error"]["code"], "CONFLICT")
+        self.assertIn(
+            column_id, [item["id"] for item in self.mock.projects[2]["columns"]]
+        )
+        r = self.client.post(
+            f"/api/v1/orgs/Acme/projects/2/columns/{previous_default_id}/default",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.client.delete(
+            f"/api/v1/orgs/Acme/projects/2/columns/{column_id}",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(
+            r.json(),
+            {"project_id": 2, "column_id": column_id, "deleted": True},
+        )
+        r = self.client.get("/api/v1/orgs/Acme/projects/2", headers=headers)
+        self.assertNotIn(
+            column_id, [item["id"] for item in r.json()["columns"]]
+        )
+        r = self.client.delete(
+            f"/api/v1/orgs/Acme/projects/2/columns/{column_id}",
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 404)
+
+        r = self.client.delete(
+            "/api/v1/orgs/Acme/projects/2", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json(), {"project_id": 2, "deleted": True})
+        r = self.client.get("/api/v1/orgs/Acme/projects/2", headers=headers)
+        self.assertEqual(r.status_code, 404)
+        r = self.client.get(
+            "/api/v1/orgs/Acme/projects",
+            headers=headers,
+            params={"state": "all"},
+        )
+        self.assertNotIn(2, [item["id"] for item in r.json()["items"]])
+
+    def test_user_level_project_and_column_management(self):
+        self.mock.add_project(
+            "alice", 2, "AliceBoard", [(1, "Todo"), (2, "Done")]
+        )
+        headers = self._mgmt_headers(
+            ["alice/AliceBoard", "alice/NewAlice", "alice/2", "alice/3"]
+        )
+        r = self.client.post(
+            "/api/v1/users/alice/projects",
+            headers=headers,
+            json={"title": "NewAlice", "template_type": "none"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        project = r.json()
+        self.assertEqual(project["id"], 3)
+        self.assertEqual(project["owner"], "alice")
+        self.assertIn("/alice/-/projects/new", self.mock.web_paths)
+
+        r = self.client.post(
+            "/api/v1/users/alice/projects/3/columns",
+            headers=headers,
+            json={"title": "Todo", "color": "#112233"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        column_id = r.json()["id"]
+        self.assertEqual(r.json()["color"], "#112233")
+        self.assertTrue(r.json()["default"])
+        r = self.client.put(
+            f"/api/v1/users/alice/projects/3/columns/{column_id}",
+            headers=headers,
+            json={"title": "Done"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["title"], "Done")
+        r = self.client.patch(
+            "/api/v1/users/alice/projects/3",
+            headers=headers,
+            json={"state": "closed"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["state"], "closed")
+        r = self.client.delete(
+            "/api/v1/users/alice/projects/3", headers=headers
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["deleted"])
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/users/alice/projects/3", headers=headers
+            ).status_code,
+            404,
+        )
+
+    def test_project_management_claims_and_allowlist(self):
+        self.mock.add_project("Acme", 2, "SecretBoard", [(1, "Todo")])
+        # No claim: create is denied even if the title matches the allowlist.
+        no_create = self._mgmt_headers(
+            ["Acme/NewBoard"],
+            actions={"project.read": "r"},
+            name="no-create",
+        )
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects",
+            headers=no_create,
+            json={"title": "NewBoard"},
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["error"]["code"], "PERMISSION_DENIED")
+        self.assertNotIn("/Acme/-/projects/new", self.mock.web_paths)
+
+        # Create claim present but the new title is outside the allowlist.
+        wrong_title = self._mgmt_headers(["Acme/OtherTitle"], name="wrong-title")
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects",
+            headers=wrong_title,
+            json={"title": "NewBoard"},
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertNotIn("/Acme/-/projects/new", self.mock.web_paths)
+
+        # Wildcard allowlist permits creation by title.
+        wildcard = self._mgmt_headers(["Acme/*"], name="wildcard")
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects",
+            headers=wildcard,
+            json={"title": "WildBoard"},
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        wild_id = r.json()["id"]
+
+        # Project 2 is outside the allowlist for the Board-only token.
+        board_only = self._mgmt_headers(["Acme/Board"], name="board-only")
+        for method, path, payload in (
+            ("patch", "/api/v1/orgs/Acme/projects/2", {"state": "closed"}),
+            ("delete", "/api/v1/orgs/Acme/projects/2", None),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/2/columns",
+                {"title": "X"},
+            ),
+            (
+                "put",
+                "/api/v1/orgs/Acme/projects/2/columns/1",
+                {"title": "X"},
+            ),
+            ("delete", "/api/v1/orgs/Acme/projects/2/columns/1", None),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/2/columns/1/default",
+                None,
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/2/columns/move",
+                {"column_ids": [1]},
+            ),
+        ):
+            kwargs = {"headers": board_only}
+            if payload is not None:
+                kwargs["json"] = payload
+            r = getattr(self.client, method)(path, **kwargs)
+            self.assertEqual(r.status_code, 403, (method, path, r.text))
+        self.assertEqual(self.mock.projects[2]["state"], "open")
+        self.assertEqual(len(self.mock.projects[2]["columns"]), 1)
+
+        # Missing individual column/project claims.
+        read_only = self._mgmt_headers(
+            ["Acme/Board"],
+            actions={"project.read": "r"},
+            name="read-only-mgmt",
+        )
+        for method, path, payload in (
+            ("patch", "/api/v1/orgs/Acme/projects/1", {"title": "X"}),
+            ("delete", "/api/v1/orgs/Acme/projects/1", None),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns",
+                {"title": "X"},
+            ),
+            (
+                "put",
+                "/api/v1/orgs/Acme/projects/1/columns/1",
+                {"title": "X"},
+            ),
+            ("delete", "/api/v1/orgs/Acme/projects/1/columns/1", None),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns/1/default",
+                None,
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns/move",
+                {"column_ids": [2, 1]},
+            ),
+        ):
+            kwargs = {"headers": read_only}
+            if payload is not None:
+                kwargs["json"] = payload
+            r = getattr(self.client, method)(path, **kwargs)
+            self.assertEqual(r.status_code, 403, (method, path, r.text))
+        self.assertEqual(self.mock.projects[1]["title"], "Board")
+        self.assertEqual(
+            [c["id"] for c in self.mock.projects[1]["columns"]], [1, 2]
+        )
+
+        # Cleanup created wildcard project through the API.
+        r = self.client.delete(
+            f"/api/v1/orgs/Acme/projects/{wild_id}", headers=wildcard
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def test_project_management_validation(self):
+        headers = self._mgmt_headers(["Acme/*"], name="validation")
+        bad_requests = (
+            ("post", "/api/v1/orgs/Acme/projects", {"title": "   "}),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects",
+                {"title": "X", "template_type": "unknown"},
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns",
+                {"title": "X", "color": "#zzzzzz"},
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns",
+                {"title": "X", "color": "#abc"},
+            ),
+            (
+                "put",
+                "/api/v1/orgs/Acme/projects/1/columns/1",
+                {"color": "red"},
+            ),
+        )
+        for method, path, payload in bad_requests:
+            r = getattr(self.client, method)(
+                path, headers=headers, json=payload
+            )
+            self.assertEqual(r.status_code, 400, (path, r.text))
+
+        for method, path, payload in (
+            ("patch", "/api/v1/orgs/Acme/projects/1", {}),
+            ("patch", "/api/v1/orgs/Acme/projects/1", {"title": None}),
+            ("put", "/api/v1/orgs/Acme/projects/1/columns/1", {}),
+            (
+                "put",
+                "/api/v1/orgs/Acme/projects/1/columns/1",
+                {"title": None},
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns/move",
+                {"column_ids": [1, 1]},
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns/move",
+                {"column_ids": [1]},
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/1/columns/move",
+                {"column_ids": [1, 99]},
+            ),
+            (
+                "post",
+                "/api/v1/orgs/Acme/projects/0/columns",
+                {"title": "X"},
+            ),
+            (
+                "put",
+                "/api/v1/orgs/Acme/projects/1/columns/0",
+                {"title": "X"},
+            ),
+        ):
+            r = getattr(self.client, method)(
+                path, headers=headers, json=payload
+            )
+            self.assertEqual(r.status_code, 400, (path, payload, r.text))
+        r = self.client.post(
+            "/api/v1/orgs/Acme/projects/1/columns/move",
+            headers=headers,
+            json={"column_ids": []},
+        )
+        self.assertEqual(r.status_code, 400)
+
+    def test_project_management_unconfirmed_upstream_operations(self):
+        headers = self._mgmt_headers(["Acme/*"], name="failures")
+        cases = (
+            ("fail_project_create_silently", "post", "/api/v1/orgs/Acme/projects", {"title": "FailCreate"}),
+            ("fail_project_edit_silently", "patch", "/api/v1/orgs/Acme/projects/1", {"title": "FailEdit"}),
+            ("fail_project_status_silently", "patch", "/api/v1/orgs/Acme/projects/1", {"state": "closed"}),
+            ("fail_column_create_silently", "post", "/api/v1/orgs/Acme/projects/1/columns", {"title": "FailCol"}),
+            ("fail_column_edit_silently", "put", "/api/v1/orgs/Acme/projects/1/columns/1", {"title": "FailCol"}),
+            ("fail_column_default_silently", "post", "/api/v1/orgs/Acme/projects/1/columns/2/default", None),
+            ("fail_columns_move_silently", "post", "/api/v1/orgs/Acme/projects/1/columns/move", {"column_ids": [2, 1]}),
+            ("fail_column_delete_silently", "delete", "/api/v1/orgs/Acme/projects/1/columns/2", None),
+            ("fail_project_delete_silently", "delete", "/api/v1/orgs/Acme/projects/1", None),
+        )
+        for attr, method, path, payload in cases:
+            with self.subTest(attr=attr):
+                setattr(self.mock, attr, True)
+                try:
+                    kwargs = {"headers": headers}
+                    if payload is not None:
+                        kwargs["json"] = payload
+                    r = getattr(self.client, method)(path, **kwargs)
+                    self.assertEqual(r.status_code, 502, (attr, r.text))
+                    self.assertEqual(
+                        r.json()["error"]["code"], "UPSTREAM_ERROR"
+                    )
+                finally:
+                    setattr(self.mock, attr, False)
 
 
 class TestLimitsAndAudit(FEATestBase):

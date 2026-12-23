@@ -139,3 +139,70 @@
   сохраняет (проверено тестом).
 - **Тесты:** `TestForgejoBaseUrlAndDiagnostics`,
   `test_upstream_404_returns_generic_error_and_logs_url`.
+
+## 11. Префикс развёртывания Forgejo в HTML-ссылках проектов
+
+- **Статус:** исправлено 2026-12-23.
+- **Проблема:** при `ROOT_URL` с префиксом развёртывания (`<DEPLOY_PREFIX>`)
+  Forgejo рендерит ссылки как `/<DEPLOY_PREFIX>/<OWNER>/-/projects/<ID>` и
+  `/<DEPLOY_PREFIX>/<OWNER>/<REPO>/issues/<INDEX>`. Парсеры `parse.py`
+  требовали совпадения с начала пути, поэтому список проектов был пуст,
+  карточки доски и `/projects/{id}/issues` отбрасывались как неразрешённые
+  (`repo_owner`/`repo`/`issue_index` не заполнялись), а `POST .../issues`
+  возвращал `repo: null`/`issue_index: null`.
+- **Исправление:** `_PROJECT_LINK_RE` и `_ISSUE_HREF_RE` матчат хвост
+  маршрута с произвольным ведущим префиксом; владелец из ссылки сверяется с
+  ожидаемым владельцем проекта (для списка и карточек доски), карточки чужого
+  владельца не получают `repo_owner`/`repo` и отфильтровываются allowlist'ом.
+  Mock Forgejo получил режим `href_prefix`; добавлены регрессионные тесты
+  списка, доски, `/issues`, добавления и allowlist'ов при префиксе.
+- **Тесты:** `TestProjects.test_projects_work_with_deployment_prefix_in_links`,
+  `TestProjects.test_parsers_reject_links_of_another_owner`.
+
+## 12. 404 от web-адаптера при протухшей cookie
+
+- **Статус:** исправлено 2026-12-23.
+- **Проблема:** для приватной организации/пользователя Forgejo на web-запрос
+  без валидной сессии отвечает `404` (скрывает существование ресурса), а не
+  редиректом на логин. Web-адаптер превращал любой `404` в
+  `404 Project not found` и не переводил сохранённую cookie в `expired`.
+- **Исправление:** при `404` `WebSessionManager.request` проверяет сессию
+  через `check_session` (`GET /user/settings`). Невалидная cookie помечается
+  `expired`, клиент получает `503 UPSTREAM_SESSION_EXPIRED`; при валидной
+  сессии по-прежнему возвращается `404 NOT_FOUND`. Mock Forgejo получил
+  режим `web_hide_unauthorized` (404 вместо 302 на приватных страницах).
+- **Тест:**
+  `TestProjects.test_web_404_with_expired_session_is_reported_as_session_expired`.
+
+## 13. Нет создания проектов/колонок через FEA
+
+- **Статус:** исправлено 2026-12-23.
+- **Проблема:** в FEA были только список/доска проектов и операции с ишуями;
+  нельзя было создать проект или колонку, изменить их параметры, порядок
+  колонок или назначить колонку по умолчанию.
+- **Исправление:** добавлены web-маршруты управления для организаций и
+  пользователей: создание/изменение (`title`, `description`, `card_type`,
+  `state` open/closed)/удаление проекта, создание/изменение/удаление колонки,
+  полный порядок колонок, колонка по умолчанию. Новые write-only claims:
+  `project.create`, `project.update`, `project.delete`, `project.column.create`,
+  `project.column.update`, `project.column.delete`, `project.column.move`,
+  `project.column.default`. Цвет колонки принимается только в формате `#rrggbb`
+  (3-значный `#rgb` Forgejo 17.0.4 отклоняет HTTP 500). Удаление колонки по
+  умолчанию в Forgejo 17.0.4 также даёт HTTP 500, поэтому FEA заранее
+  возвращает `409 CONFLICT`. Создание проекта проверяет allowlist `projects`
+  по заголовку (id определяется сравнением списка проектов до/после);
+  `PUT` колонки отправляется form-urlencoded (поле `sorting` в форме даёт
+  HTTP 500 в Forgejo 17.0.4); результат каждой операции подтверждается
+  повторным чтением доски/списка/формы, иначе `502 UPSTREAM_ERROR`.
+  `WebSessionManager.request` получил `allow_redirect` для 303-редиректов
+  форм; парсеры доски/формы извлекают `state`, `color`, `default`, `title`,
+  `content`, `card_type`.
+- **Тесты:** `TestProjects` (`test_project_and_column_management_lifecycle`,
+  `test_user_level_project_and_column_management`,
+  `test_project_management_claims_and_allowlist`,
+  `test_project_management_validation`,
+  `test_project_management_unconfirmed_upstream_operations`),
+  `TestForgejoModeApi`, `TestForgejoModeWeb`
+  (`test_web_mode_project_and_column_management`),
+  `TestLiveProjects` (`test_project_and_column_management_lifecycle`,
+  `test_user_project_management_lifecycle`).

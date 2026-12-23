@@ -2,7 +2,8 @@
 
 Статус: v0.2 — реализованы action/control API, web-UI FEA-пользователей,
 управление токенами и пользователями Forgejo, а также проекты уровня
-организации и уровня пользователя Forgejo.
+организации и уровня пользователя Forgejo (включая создание/изменение/удаление
+проектов и управление их колонками).
 
 > **Статус:** проект находится в рабочем состоянии и покрыт тестами
 > (юнит/интеграционные тесты на mock Forgejo и FastAPI TestClient, а также
@@ -126,7 +127,7 @@ docker compose logs -f fea   # временный пароль admin печат�
 
 - Образ: `Dockerfile` (Python 3.12 slim, непривилегированный пользователь `fea`,
   healthcheck на `/api/v1/healthz`). Сборка получает теги `fea:<версия>`
-  (сейчас `fea:0.2.6`) и `fea:latest`.
+  (сейчас `fea:0.2.8`) и `fea:latest`.
 - Данные (`fea.db`) и ключ шифрования (`cookie.key`) лежат в `/data`
   (в `docker-compose.caddy.yml` — в volume `fea-data`; в `docker-compose.yml`
   можно раскомментировать отдельный volume `fea-data`). Если `FEA_ENCRYPTION_KEY`
@@ -183,6 +184,22 @@ curl -sS -X POST http://127.0.0.1:8088/api/v1/orgs/Acme/projects/1/issues \
 # удалить ишуй из проекта
 curl -sS -X DELETE "http://127.0.0.1:8088/api/v1/orgs/Acme/projects/1/issues/1?repo=app" \
   -H "Authorization: Bearer $FEA_TOKEN"
+
+# создать проект (id определяется по списку проектов Forgejo)
+curl -sS -X POST http://127.0.0.1:8088/api/v1/orgs/Acme/projects \
+  -H "Authorization: Bearer $FEA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Agent board","template_type":"basic_kanban"}'
+
+# создать колонку и переставить колонки (полный порядок)
+curl -sS -X POST http://127.0.0.1:8088/api/v1/orgs/Acme/projects/1/columns \
+  -H "Authorization: Bearer $FEA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Review","color":"#c320f6"}'
+curl -sS -X POST http://127.0.0.1:8088/api/v1/orgs/Acme/projects/1/columns/move \
+  -H "Authorization: Bearer $FEA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"column_ids":[2,1]}'
 ```
 
 OpenAPI: сгенерированная схема сохранена в репозитории —
@@ -262,8 +279,11 @@ Web-UI не создаёт отдельного серверного проце�
   обязательным `owner/` в шаблоне; пустой список запрещает все ресурсы);
 - Forgejo API-адаптер (ишуи, комментарии, лейблы; PAT пользователя Forgejo
   или глобальный fallback) и web-адаптер для проектов уровня организации и
-  уровня пользователя Forgejo 17.0.4; режимы `forgejo_mode`
-  (`api`/`web`/`hybrid`); карточки проектов фильтруются по allowlist `repos`;
+  уровня пользователя Forgejo 17.0.4 (список, доска, создание/изменение/
+  удаление проекта, создание/изменение/удаление/перемещение/назначение
+  колонки по умолчанию, добавление/удаление/перемещение ишуев); режимы
+  `forgejo_mode` (`api`/`web`/`hybrid`); карточки проектов фильтруются по
+  allowlist `repos`;
 - DTO allowlist, единый формат ошибок, аудит без секретов, лимит тела по
   фактически прочитанным байтам (включая chunked), нормализация пути;
 - OpenAPI: артефакт `docs/openapi.json` в репозитории + `/api/v1/openapi.json`
@@ -277,7 +297,11 @@ Web-UI не создаёт отдельного серверного проце�
   доверенных reverse-proxy и `X-Forwarded-For` нет;
 - отдельного idempotency-key для POST нет (идемпотентны проектные
   добавление/удаление, отзыв токена и logout);
-- HTML-доска Forgejo парсится ограниченным набором правил под 17.0.4;
+- HTML-доска и формы проекта/колонок Forgejo парсятся ограниченным набором
+  правил под 17.0.4; создание проекта не возвращает id в ответе Forgejo,
+  поэтому FEA находит созданный проект сравнением списка проектов до/после;
+- изменение порядка колонок требует передать полный список `column_ids`
+  (все колонки проекта ровно один раз);
 - web-UI статический, без сборщика и отдельного сервера;
 - JWT/cookie, выданные до появления `fea_sessions`, отклоняются — нужен
   повторный вход.

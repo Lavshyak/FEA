@@ -103,11 +103,14 @@ def board_dto(project_id: int, owner: str, parsed: dict[str, Any]) -> dict[str, 
         "id": project_id,
         "owner": owner,
         "title": parsed.get("title", ""),
+        "state": parsed.get("state", "open"),
         "columns": [
             {
                 "id": col["id"],
                 "title": col["title"],
                 "sorting": col.get("sorting", 0),
+                "color": col.get("color"),
+                "default": bool(col.get("default", False)),
                 "issues": [
                     project_card_dto({**card, "column_id": col["id"], "column_title": col["title"]}, project_id)
                     for card in col.get("cards", [])

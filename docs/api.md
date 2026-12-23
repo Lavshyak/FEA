@@ -233,7 +233,10 @@ DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/labels/{label_id}
 issue.read, issue.create, issue.update, issue.delete,
 issue.comment.read, issue.comment.create, issue.comment.update,
 issue.comment.delete, issue.label.read, issue.label.write,
-project.read, project.issue.list, project.issue.add,
+project.read, project.create, project.update, project.delete,
+project.column.create, project.column.update, project.column.delete,
+project.column.move, project.column.default,
+project.issue.list, project.issue.add,
 project.issue.remove, project.issue.move
 ```
 
@@ -255,19 +258,35 @@ project.issue.remove, project.issue.move
 ```text
 # проекты организации
 GET    /api/v1/orgs/{org}/projects
+POST   /api/v1/orgs/{org}/projects
 GET    /api/v1/orgs/{org}/projects/{project_id}
+PATCH  /api/v1/orgs/{org}/projects/{project_id}
+DELETE /api/v1/orgs/{org}/projects/{project_id}
 GET    /api/v1/orgs/{org}/projects/{project_id}/issues
 POST   /api/v1/orgs/{org}/projects/{project_id}/issues
 DELETE /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}?repo={repo}
 POST   /api/v1/orgs/{org}/projects/{project_id}/issues/{issue_index}/move
+POST   /api/v1/orgs/{org}/projects/{project_id}/columns
+POST   /api/v1/orgs/{org}/projects/{project_id}/columns/move
+PUT    /api/v1/orgs/{org}/projects/{project_id}/columns/{column_id}
+DELETE /api/v1/orgs/{org}/projects/{project_id}/columns/{column_id}
+POST   /api/v1/orgs/{org}/projects/{project_id}/columns/{column_id}/default
 
 # проекты уровня пользователя Forgejo (не организации)
 GET    /api/v1/users/{username}/projects
+POST   /api/v1/users/{username}/projects
 GET    /api/v1/users/{username}/projects/{project_id}
+PATCH  /api/v1/users/{username}/projects/{project_id}
+DELETE /api/v1/users/{username}/projects/{project_id}
 GET    /api/v1/users/{username}/projects/{project_id}/issues
 POST   /api/v1/users/{username}/projects/{project_id}/issues
 DELETE /api/v1/users/{username}/projects/{project_id}/issues/{issue_index}?repo={repo}
 POST   /api/v1/users/{username}/projects/{project_id}/issues/{issue_index}/move
+POST   /api/v1/users/{username}/projects/{project_id}/columns
+POST   /api/v1/users/{username}/projects/{project_id}/columns/move
+PUT    /api/v1/users/{username}/projects/{project_id}/columns/{column_id}
+DELETE /api/v1/users/{username}/projects/{project_id}/columns/{column_id}
+POST   /api/v1/users/{username}/projects/{project_id}/columns/{column_id}/default
 ```
 
 Оба набора используют общую сервисную логику и браузерные маршруты Forgejo
@@ -291,6 +310,40 @@ POST   /api/v1/users/{username}/projects/{project_id}/issues/{issue_index}/move
 эндпоинтов. PAT-эндпоинты проверяют токен напрямую через Forgejo
 `GET /api/v1/user` и доступны в `hybrid`/`api` (и технически в `web`, но там
 REST-адаптер отключён и PAT не применяется).
+
+Управление проектами и колонками (все операции — через web-адаптер; результат
+проверяется повторным чтением доски/списка/формы, при неподтверждённой
+операции возвращается `502 UPSTREAM_ERROR`):
+
+- `POST .../projects` (`project.create: w`): тело
+  `{"title", "description", "template_type": "none|basic_kanban|bug_triage",
+  "card_type": "text_only|images_and_text"}`. Forgejo создаёт проект и
+  отвечает редиректом без id, поэтому FEA находит созданный id сравнением
+  списка проектов до/после. Allowlist `projects` проверяется по заголовку
+  нового проекта (`Owner/Title` или `Owner/*`).
+- `PATCH .../projects/{project_id}` (`project.update: w`): `title`,
+  `description`, `card_type` (web-форма редактирования) и/или `state`
+  (`open`/`closed`, маршруты Forgejo `/open` и `/close`). Ответ — `BoardOut`.
+- `DELETE .../projects/{project_id}` (`project.delete: w`): удаляет проект и
+  проверяет, что он исчез из списков open/closed. Ответ —
+  `{"project_id": ..., "deleted": true}`.
+- `POST .../projects/{project_id}/columns` (`project.column.create: w`):
+  `{"title", "color"}`; цвет — только `#rrggbb` (нормализуется в нижний
+  регистр), пустой/`null` очищает. Ответ — `ProjectColumnOut` (с `sorting`,
+  `color`, `default`, `issues`).
+- `PUT .../projects/{project_id}/columns/{column_id}`
+  (`project.column.update: w`): `title` и/или `color`.
+- `DELETE .../projects/{project_id}/columns/{column_id}`
+  (`project.column.delete: w`): ответ
+  `{"project_id": ..., "column_id": ..., "deleted": true}`. Колонку по
+  умолчанию удалить нельзя (Forgejo 17.0.4 отвечает HTTP 500), поэтому FEA
+  возвращает `409 CONFLICT`; сначала назначьте колонкой по умолчанию другую.
+- `POST .../projects/{project_id}/columns/{column_id}/default`
+  (`project.column.default: w`): делает колонку колонкой по умолчанию
+  (идемпотентно).
+- `POST .../projects/{project_id}/columns/move` (`project.column.move: w`):
+  тело `{"column_ids": [int, ...]}` — полный порядок всех колонок проекта
+  ровно по одному разу; иначе `400`. Ответ — `BoardOut`.
 
 Добавление ишуя в проект:
 
@@ -364,6 +417,10 @@ POST /api/v1/orgs/Acme/projects/1/issues/4/move
 | Операция FEA | Upstream web-маршрут | Примечание |
 |---|---|---|
 | список проектов организации | `GET /{org}/-/projects`, `GET /{org}/-/projects/{id}` | только HTML, JSON-списка нет |
+| создать проект | `POST /{owner}/-/projects/new` | form-urlencoded: `title`, `content`, `template_type`, `card_type`; ответ — редирект без id |
+| изменить проект | `POST /{owner}/-/projects/{id}/edit` | форма `title`, `content`, `card_type`; открыть/закрыть — `POST .../{id}/open` и `/close` |
+| удалить проект | `POST /{owner}/-/projects/{id}/delete` | проверка исчезновения из списков open/closed |
+| колонки проекта | `POST /{owner}/-/projects/{id}` (создать), `PUT/DELETE .../{id}/{columnID}`, `POST .../{id}/{columnID}/default`, `POST .../{id}/move` | `PUT` колонки — только form-urlencoded (`sorting` в форме даёт HTTP 500); порядок — JSON `{"columns":[{"columnID":...,"sorting":...}]}` |
 | ишуи проекта | `GET /{org}/-/projects/{project_id}` | HTML-доска проекта |
 | добавить ишуй в проект | `POST /{owner}/{repo}/{issues\|pulls}/projects` | form-urlencoded: `id=<project_id>&issue_ids=<internal_id>` |
 | удалить ишуй из проекта | тот же маршрут | явно `id=0`; UI шлёт `id=undefined`, что сервер трактует как `0` |

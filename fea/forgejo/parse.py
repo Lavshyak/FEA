@@ -4,8 +4,20 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import unquote
 
-_PROJECT_LINK_RE = re.compile(r"^/([^/]+)/-/projects/(\d+)(?:[/?#].*)?$")
-_ISSUE_HREF_RE = re.compile(r"^/([^/]+)/([^/]+)/(?:issues|pulls)/(\d+)(?:[/?#].*)?$")
+# Forgejo may be deployed under a URL prefix (ROOT_URL with a path). HTML
+# links then start with that prefix, while FEA's base_url may point at the
+# same prefix or at the internal root. Match the route tail and allow any
+# leading path segments before the owner.
+_PROJECT_LINK_RE = re.compile(
+    r"^(?:/[^/]+)*?/([^/]+)/-/projects/(\d+)(?:[/?#].*)?$"
+)
+_ISSUE_HREF_RE = re.compile(
+    r"^(?:/[^/]+)*?/([^/]+)/([^/]+)/(?:issues|pulls)/(\d+)(?:[/?#].*)?$"
+)
+_PROJECT_STATUS_RE = re.compile(
+    r"/-/projects/\d+/(open|close)(?:[/?#].*)?$"
+)
+_COLOR_RE = re.compile(r"background(?:-color)?\s*:\s*(#[0-9A-Fa-f]{3,6})")
 
 
 def _attrs(attrs: list[tuple[str, str | None]]) -> dict[str, str]:
@@ -33,6 +45,7 @@ class _ProjectsListParser(HTMLParser):
                 self.projects[pid] = {
                     "id": pid,
                     "owner": unquote(m.group(1)),
+                    "link_owner": unquote(m.group(1)),
                     "title": "",
                     "url": href,
                 }
@@ -58,8 +71,12 @@ def parse_projects_list(html: str, owner: str, state: str = "open") -> list[dict
     parser.feed(html)
     parser.close()
     result = []
+    expected_owner = owner.casefold()
     for pid, proj in parser.projects.items():
         if not proj.get("title"):
+            continue
+        link_owner = proj.get("link_owner") or proj.get("owner") or ""
+        if link_owner.casefold() != expected_owner:
             continue
         result.append(
             {
@@ -74,9 +91,11 @@ def parse_projects_list(html: str, owner: str, state: str = "open") -> list[dict
 
 
 class _BoardParser(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, expected_owner: str | None = None) -> None:
         super().__init__(convert_charrefs=True)
+        self._expected_owner = expected_owner.casefold() if expected_owner else None
         self.title: str | None = None
+        self.state: str | None = None
         self.columns: list[dict] = []
         self._div_stack: list[dict | None] = []
         self._column: dict | None = None
@@ -94,10 +113,13 @@ class _BoardParser(HTMLParser):
         if tag == "div":
             marker: dict | None = None
             if "project-column" in classes and a.get("data-id", "").isdigit():
+                color_match = _COLOR_RE.search(a.get("style", ""))
                 column = {
                     "id": int(a["data-id"]),
                     "title": "",
                     "sorting": int(a.get("data-sorting", "0") or 0),
+                    "color": color_match.group(1) if color_match else None,
+                    "default": True,
                     "cards": [],
                 }
                 self.columns.append(column)
@@ -127,6 +149,16 @@ class _BoardParser(HTMLParser):
             self._title_tag_open = True
             self._title_parts = []
             return
+
+        if tag == "button" and "link-action" in classes and self.state is None:
+            m = _PROJECT_STATUS_RE.search(a.get("data-url", ""))
+            if m:
+                self.state = "open" if m.group(1) == "close" else "closed"
+            return
+
+        if tag == "a":
+            if "default-project-column-show" in classes and self._column is not None:
+                self._column["default"] = False
 
         if (
             tag == "span"
@@ -182,9 +214,14 @@ class _BoardParser(HTMLParser):
             href = self._card_href or ""
             m = _ISSUE_HREF_RE.match(href)
             if m:
-                self._card["repo_owner"] = unquote(m.group(1))
-                self._card["repo"] = unquote(m.group(2))
-                self._card["issue_index"] = int(m.group(3))
+                repo_owner = unquote(m.group(1))
+                if (
+                    self._expected_owner is None
+                    or repo_owner.casefold() == self._expected_owner
+                ):
+                    self._card["repo_owner"] = repo_owner
+                    self._card["repo"] = unquote(m.group(2))
+                    self._card["issue_index"] = int(m.group(3))
                 self._card["url"] = href
             else:
                 self._card["url"] = href or None
@@ -192,13 +229,57 @@ class _BoardParser(HTMLParser):
             self._card_href = None
 
 
-def parse_board(html: str) -> dict:
-    parser = _BoardParser()
+def parse_board(html: str, owner: str | None = None) -> dict:
+    parser = _BoardParser(expected_owner=owner)
     parser.feed(html)
     parser.close()
     return {
         "title": parser.title or "",
+        "state": parser.state or "open",
         "columns": parser.columns,
+    }
+
+
+class _ProjectEditFormParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title: str | None = None
+        self.content: str | None = None
+        self.card_type: str | None = None
+        self._in_content = False
+        self._content_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = _attrs(attrs)
+        if tag == "input":
+            name = a.get("name")
+            if name == "title" and self.title is None:
+                self.title = a.get("value", "")
+            elif name == "card_type" and self.card_type is None:
+                self.card_type = a.get("value", "")
+        elif tag == "textarea" and a.get("name") == "content":
+            self._in_content = True
+            self._content_parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_content:
+            self._content_parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "textarea" and self._in_content:
+            self.content = "".join(self._content_parts)
+            self._in_content = False
+            self._content_parts = []
+
+
+def parse_project_edit_form(html: str) -> dict:
+    parser = _ProjectEditFormParser()
+    parser.feed(html)
+    parser.close()
+    return {
+        "title": parser.title if parser.title is not None else "",
+        "content": parser.content if parser.content is not None else "",
+        "card_type": parser.card_type or "images_and_text",
     }
 
 

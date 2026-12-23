@@ -18,15 +18,37 @@ class MockForgejo:
         self.api_tokens_seen: list[str] = []
         self.session_cookie = "valid-session"
         self.session_valid = True
+        # Simulate Forgejo deployed under ROOT_URL with a path prefix: FEA
+        # still talks to the internal root, but rendered HTML links carry the
+        # public prefix.
+        self.href_prefix = ""
+        # Private Forgejo pages answer 404 instead of redirecting to login
+        # when the web session is invalid (hides resource existence).
+        self.web_hide_unauthorized = False
         self.fail_bind_silently = False
         self.fail_unbind_silently = False
         self.last_web_headers: dict[str, str] = {}
         self.last_bind_headers: dict[str, str] = {}
         self.last_bind_form: dict[str, list[str]] | None = None
+        self.last_project_create_form: dict | None = None
+        self.last_project_edit_form: dict | None = None
+        self.last_column_form: dict | None = None
+        self.last_columns_move: dict | None = None
+        self.fail_project_create_silently = False
+        self.fail_project_edit_silently = False
+        self.fail_project_status_silently = False
+        self.fail_project_delete_silently = False
+        self.fail_column_create_silently = False
+        self.fail_column_edit_silently = False
+        self.fail_column_delete_silently = False
+        self.fail_column_default_silently = False
+        self.fail_columns_move_silently = False
         self.web_paths: list[str] = []
         self._next_issue_id = 1000
         self._next_comment_id = 500
         self._next_label_id = 100
+        self._next_project_id = 1
+        self._next_column_id = 1
         self.repos: dict[tuple[str, str], dict] = {}
         self.issues: dict[tuple[str, str, int], dict] = {}
         self.comments: dict[int, dict] = {}
@@ -51,16 +73,42 @@ class MockForgejo:
                 }
             )
 
-    def add_project(self, org: str, project_id: int, title: str, columns: list[tuple[int, str]], state: str = "open"):
+    def add_project(
+        self,
+        org: str,
+        project_id: int,
+        title: str,
+        columns: list[tuple],
+        state: str = "open",
+        *,
+        description: str = "",
+        card_type: str = "images_and_text",
+    ):
+        parsed_columns = []
+        for idx, item in enumerate(columns):
+            cid = int(item[0])
+            ctitle = str(item[1])
+            color = item[2] if len(item) > 2 else None
+            self._next_column_id = max(self._next_column_id, cid + 1)
+            parsed_columns.append(
+                {
+                    "id": cid,
+                    "title": ctitle,
+                    "sorting": idx,
+                    "color": color,
+                    "cards": [],
+                    "default": idx == 0,
+                }
+            )
+        self._next_project_id = max(self._next_project_id, project_id + 1)
         self.projects[project_id] = {
             "id": project_id,
             "owner": org,
             "title": title,
+            "description": description,
+            "card_type": card_type,
             "state": state,
-            "columns": [
-                {"id": cid, "title": ctitle, "sorting": idx, "cards": [], "default": idx == 0}
-                for idx, (cid, ctitle) in enumerate(columns)
-            ],
+            "columns": parsed_columns,
         }
 
     def add_issue(
@@ -175,21 +223,39 @@ class MockForgejo:
         return None
 
     def _cards_html(self, project: dict) -> str:
+        status_action = "close" if project["state"] == "open" else "open"
         parts = [
             f'<h2 class="tw-mb-0 tw-flex-1 tw-break-anywhere">{html.escape(project["title"])}</h2>',
+            f'<button class="item btn link-action" data-url="{self.href_prefix}/{project["owner"]}/-/projects/{project["id"]}/{status_action}">{status_action}</button>',
             '<div id="project-board"><div class="board sortable">',
         ]
-        for col in project["columns"]:
+        for col in sorted(project["columns"], key=lambda c: c.get("sorting", 0)):
+            style = ""
+            if col.get("color"):
+                style = (
+                    f' style="background: {html.escape(col["color"])} !important; '
+                    'color: #fff !important"'
+                )
             parts.append(
-                f'<div class="project-column" data-id="{col["id"]}" data-sorting="{col["sorting"]}">'
+                f'<div class="project-column"{style} data-id="{col["id"]}" data-sorting="{col["sorting"]}">'
                 f'<span class="project-column-title-label">{html.escape(col["title"])}</span>'
+            )
+            if not col.get("default"):
+                parts.append(
+                    f'<a class="item show-modal button default-project-column-show" '
+                    f'data-url="{self.href_prefix}/{project["owner"]}/-/projects/{project["id"]}/{col["id"]}/default">Set default</a>'
+                )
+            parts.append(
                 f'<div class="ui cards" data-project="{project["id"]}" data-board="{col["id"]}">'
             )
             for issue_key in col["cards"]:
                 issue = self.issues.get(issue_key)
                 if not issue:
                     continue
-                href = f'/{issue["owner"]}/{issue["repo"]}/issues/{issue["index"]}'
+                href = (
+                    f'{self.href_prefix}/{issue["owner"]}/{issue["repo"]}'
+                    f'/issues/{issue["index"]}'
+                )
                 parts.append(
                     f'<div class="issue-card tw-break-anywhere tw-cursor-grab" data-issue="{issue["id"]}">'
                     f'<a class="issue-card-title muted issue-title tw-break-anywhere" href="{href}">'
@@ -205,16 +271,19 @@ class MockForgejo:
         )
         return "".join(parts)
 
-    def _projects_list_html(self, org: str, state: str) -> str:
+    def _projects_list_html(self, org: str, state: str, q: str | None = None) -> str:
         items = []
-        for p in self.projects.values():
+        needle = (q or "").strip().casefold()
+        for p in sorted(self.projects.values(), key=lambda item: item["id"]):
             if p["owner"] != org or p["state"] != state:
+                continue
+            if needle and needle not in p["title"].casefold() and needle not in p.get("description", "").casefold():
                 continue
             items.append(
                 f'<li class="milestone-card"><h3><a class="muted tw-break-anywhere" '
-                f'href="/{org}/-/projects/{p["id"]}">{html.escape(p["title"])}</a></h3>'
-                f'<div class="content markup">desc</div>'
-                f'<a class="ui tiny button" href="/{org}/-/projects/{p["id"]}">'
+                f'href="{self.href_prefix}/{org}/-/projects/{p["id"]}">{html.escape(p["title"])}</a></h3>'
+                f'<div class="content markup">{html.escape(p.get("description", ""))}</div>'
+                f'<a class="ui tiny button" href="{self.href_prefix}/{org}/-/projects/{p["id"]}">'
                 f'<svg></svg>Edit</a></li>'
             )
         return (
@@ -222,6 +291,65 @@ class MockForgejo:
             + "".join(items)
             + "</div></body></html>"
         )
+
+    def _project_edit_html(self, project: dict) -> str:
+        title = html.escape(project["title"], quote=True)
+        content = html.escape(project.get("description", ""))
+        card_type = html.escape(project.get("card_type", "images_and_text"), quote=True)
+        return (
+            '<html><body><form method="post">'
+            f'<input name="title" placeholder="Title" value="{title}" autofocus required>'
+            f'<textarea name="content" placeholder="Description">{content}</textarea>'
+            f'<input type="hidden" name="card_type" value="{card_type}">'
+            "</form></body></html>"
+        )
+
+    def create_project_in_memory(
+        self,
+        owner: str,
+        title: str,
+        description: str,
+        template_type: str,
+        card_type: str,
+    ) -> dict:
+        templates = {
+            "none": [],
+            "basic_kanban": ["Backlog", "To do", "In progress", "Done"],
+            "bug_triage": [
+                "Backlog",
+                "Needs triage",
+                "High priority",
+                "Low priority",
+                "Closed",
+            ],
+        }
+        pid = self._next_project_id
+        self._next_project_id += 1
+        columns = []
+        for idx, column_title in enumerate(templates.get(template_type, [])):
+            cid = self._next_column_id
+            self._next_column_id += 1
+            columns.append(
+                {
+                    "id": cid,
+                    "title": column_title,
+                    "sorting": idx,
+                    "color": None,
+                    "cards": [],
+                    "default": idx == 0,
+                }
+            )
+        project = {
+            "id": pid,
+            "owner": owner,
+            "title": title,
+            "description": description,
+            "card_type": card_type,
+            "state": "open",
+            "columns": columns,
+        }
+        self.projects[pid] = project
+        return project
 
     # ---- web actions ----------------------------------------------------
 
@@ -290,6 +418,18 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or "0")
         return self.rfile.read(length) if length else b""
 
+    def _payload(self) -> dict:
+        raw = self._read_body()
+        content_type = self.headers.get("Content-Type", "")
+        if "application/json" in content_type:
+            try:
+                data = json.loads(raw.decode("utf-8") or "{}")
+            except (UnicodeDecodeError, ValueError):
+                return {}
+            return data if isinstance(data, dict) else {}
+        form = parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+        return {key: values[0] if values else "" for key, values in form.items()}
+
     def _cookies(self) -> dict[str, str]:
         header = self.headers.get("Cookie", "")
         out = {}
@@ -332,7 +472,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _require_web_auth(self) -> bool:
         if not self._web_session_ok():
-            self._send(302, b"", "text/plain", {"Location": "/user/login"})
+            if self.mock.web_hide_unauthorized:
+                self._send(404, b"Not found", "text/plain")
+            else:
+                self._send(302, b"", "text/plain", {"Location": "/user/login"})
             return False
         return True
 
@@ -593,7 +736,12 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             org = m.group(1)
             state = query.get("state", ["open"])[0]
-            self._send(200, mock._projects_list_html(org, state).encode(), "text/html; charset=utf-8")
+            q = query.get("q", [None])[0]
+            self._send(
+                200,
+                mock._projects_list_html(org, state, q=q).encode(),
+                "text/html; charset=utf-8",
+            )
             return
 
         # project board
@@ -607,6 +755,246 @@ class _Handler(BaseHTTPRequestHandler):
                 self._error(404, "project not found")
                 return
             self._send(200, f'<html><body>{mock._cards_html(project)}</body></html>'.encode(), "text/html; charset=utf-8")
+            return
+
+        # create project
+        m = re.match(r"^/([^/]+)/-/projects/new$", path)
+        if m and method == "POST":
+            if not self._require_web_auth():
+                return
+            if not self._same_origin_ok():
+                self._error(403, "cross-origin request detected")
+                return
+            owner = m.group(1)
+            payload = self._payload()
+            mock.last_project_create_form = payload
+            if not payload.get("title"):
+                self._error(422, "title required")
+                return
+            if not mock.fail_project_create_silently:
+                mock.create_project_in_memory(
+                    owner,
+                    str(payload.get("title", "")),
+                    str(payload.get("content", "")),
+                    str(payload.get("template_type", "none")),
+                    str(payload.get("card_type", "images_and_text")),
+                )
+            self._send(
+                303,
+                b"",
+                "text/plain",
+                {"Location": f"/{owner}/-/projects"},
+            )
+            return
+
+        # project edit form
+        m = re.match(r"^/([^/]+)/-/projects/(\d+)/edit$", path)
+        if m:
+            if not self._require_web_auth():
+                return
+            owner, pid_s = m.groups()
+            project = mock.projects.get(int(pid_s))
+            if not project or project["owner"] != owner:
+                self._error(404, "project not found")
+                return
+            if method == "GET":
+                self._send(
+                    200,
+                    mock._project_edit_html(project).encode(),
+                    "text/html; charset=utf-8",
+                )
+                return
+            if method == "POST":
+                if not self._same_origin_ok():
+                    self._error(403, "cross-origin request detected")
+                    return
+                payload = self._payload()
+                mock.last_project_edit_form = payload
+                if not payload.get("title"):
+                    self._error(422, "title required")
+                    return
+                if not mock.fail_project_edit_silently:
+                    project["title"] = str(payload.get("title", project["title"]))
+                    if "content" in payload:
+                        project["description"] = str(payload["content"])
+                    if payload.get("card_type"):
+                        project["card_type"] = str(payload["card_type"])
+                self._send(
+                    303,
+                    b"",
+                    "text/plain",
+                    {"Location": f"/{owner}/-/projects"},
+                )
+                return
+
+        # project open/close
+        m = re.match(r"^/([^/]+)/-/projects/(\d+)/(open|close)$", path)
+        if m and method == "POST":
+            if not self._require_web_auth():
+                return
+            if not self._same_origin_ok():
+                self._error(403, "cross-origin request detected")
+                return
+            owner, pid_s, action = m.groups()
+            project = mock.projects.get(int(pid_s))
+            if not project or project["owner"] != owner:
+                self._error(404, "project not found")
+                return
+            if not mock.fail_project_status_silently:
+                project["state"] = "open" if action == "open" else "closed"
+            self._json(
+                200,
+                {"redirect": f"/{owner}/-/projects/{project['id']}"},
+            )
+            return
+
+        # project delete
+        m = re.match(r"^/([^/]+)/-/projects/(\d+)/delete$", path)
+        if m and method == "POST":
+            if not self._require_web_auth():
+                return
+            if not self._same_origin_ok():
+                self._error(403, "cross-origin request detected")
+                return
+            owner, pid_s = m.groups()
+            project = mock.projects.get(int(pid_s))
+            if not project or project["owner"] != owner:
+                self._error(404, "project not found")
+                return
+            if not mock.fail_project_delete_silently:
+                mock.projects.pop(int(pid_s), None)
+            self._json(200, {"redirect": f"/{owner}/-/projects"})
+            return
+
+        # move columns (project reorder)
+        m = re.match(r"^/([^/]+)/-/projects/(\d+)/move$", path)
+        if m and method == "POST":
+            if not self._require_web_auth():
+                return
+            if not self._same_origin_ok():
+                self._error(403, "cross-origin request detected")
+                return
+            owner, pid_s = m.groups()
+            project = mock.projects.get(int(pid_s))
+            if not project or project["owner"] != owner:
+                self._error(404, "project not found")
+                return
+            try:
+                body = json.loads(self._read_body() or b"{}")
+            except ValueError:
+                body = {}
+            mock.last_columns_move = body
+            if not mock.fail_columns_move_silently:
+                sorting = {
+                    int(item["columnID"]): int(item.get("sorting", 0))
+                    for item in body.get("columns", [])
+                }
+                for column in project["columns"]:
+                    if column["id"] in sorting:
+                        column["sorting"] = sorting[column["id"]]
+                project["columns"].sort(key=lambda c: c["sorting"])
+            self._json(200, {"ok": True})
+            return
+
+        # create column
+        m = re.match(r"^/([^/]+)/-/projects/(\d+)$", path)
+        if m and method == "POST":
+            if not self._require_web_auth():
+                return
+            if not self._same_origin_ok():
+                self._error(403, "cross-origin request detected")
+                return
+            owner, pid_s = m.groups()
+            project = mock.projects.get(int(pid_s))
+            if not project or project["owner"] != owner:
+                self._error(404, "project not found")
+                return
+            payload = self._payload()
+            mock.last_column_form = payload
+            if not payload.get("title"):
+                self._error(422, "title required")
+                return
+            if not mock.fail_column_create_silently:
+                cid = mock._next_column_id
+                mock._next_column_id += 1
+                color = str(payload.get("color") or "") or None
+                max_sorting = max(
+                    (c.get("sorting", 0) for c in project["columns"]),
+                    default=-1,
+                )
+                project["columns"].append(
+                    {
+                        "id": cid,
+                        "title": str(payload.get("title", "")),
+                        "sorting": max_sorting + 1,
+                        "color": color,
+                        "cards": [],
+                        "default": not project["columns"],
+                    }
+                )
+            self._json(200, {"ok": True})
+            return
+
+        # edit/delete column and set default
+        m = re.match(r"^/([^/]+)/-/projects/(\d+)/(\d+)$", path)
+        if m and method in {"PUT", "DELETE"}:
+            if not self._require_web_auth():
+                return
+            if not self._same_origin_ok():
+                self._error(403, "cross-origin request detected")
+                return
+            owner, pid_s, cid_s = m.groups()
+            project = mock.projects.get(int(pid_s))
+            if not project or project["owner"] != owner:
+                self._error(404, "project not found")
+                return
+            column = next(
+                (c for c in project["columns"] if c["id"] == int(cid_s)), None
+            )
+            if column is None:
+                self._error(404, "column not found")
+                return
+            if method == "PUT":
+                payload = self._payload()
+                mock.last_column_form = payload
+                if not mock.fail_column_edit_silently:
+                    if payload.get("title") is not None:
+                        column["title"] = str(payload.get("title"))
+                    if "color" in payload:
+                        column["color"] = str(payload.get("color") or "") or None
+                self._json(200, {"ok": True})
+                return
+            if not mock.fail_column_delete_silently:
+                project["columns"] = [
+                    c for c in project["columns"] if c["id"] != int(cid_s)
+                ]
+                if column.get("default") and project["columns"]:
+                    project["columns"][0]["default"] = True
+            self._json(200, {"ok": True})
+            return
+
+        m = re.match(r"^/([^/]+)/-/projects/(\d+)/(\d+)/default$", path)
+        if m and method == "POST":
+            if not self._require_web_auth():
+                return
+            if not self._same_origin_ok():
+                self._error(403, "cross-origin request detected")
+                return
+            owner, pid_s, cid_s = m.groups()
+            project = mock.projects.get(int(pid_s))
+            if not project or project["owner"] != owner:
+                self._error(404, "project not found")
+                return
+            column = next(
+                (c for c in project["columns"] if c["id"] == int(cid_s)), None
+            )
+            if column is None:
+                self._error(404, "column not found")
+                return
+            if not mock.fail_column_default_silently:
+                for item in project["columns"]:
+                    item["default"] = item["id"] == int(cid_s)
+            self._json(200, {"ok": True})
             return
 
         # move issue in column

@@ -225,6 +225,40 @@ issue.update: rw
         with self.assertRaises(ValueError):
             claims.has("issue.read", "execute")
 
+    def test_project_management_claim_categories(self):
+        for action in (
+            "project.create",
+            "project.update",
+            "project.delete",
+            "project.column.create",
+            "project.column.update",
+            "project.column.delete",
+            "project.column.move",
+            "project.column.default",
+        ):
+            self.assertEqual(ACTION_KINDS[action], "write")
+            self.assertEqual(normalize_right_value(action, "w"), "w")
+            self.assertEqual(normalize_right_value(action, "rw"), "w")
+            self.assertIsNone(normalize_right_value(action, "r"))
+            self.assertIsNone(normalize_right_value(action, "x"))
+        self.assertEqual(ACTION_KINDS["project.read"], "read")
+        claims = parse_claims(
+            f"""
+expiresAt: {future()}
+project.create: r
+project.update: rw
+project.column.move: x
+project.column.default: w
+"""
+        )
+        self.assertEqual(
+            claims.rights,
+            {
+                "project.update": "w",
+                "project.column.default": "w",
+            },
+        )
+
     def test_normalize_right_value(self):
         self.assertEqual(normalize_right_value("issue.read", "r"), "r")
         self.assertEqual(normalize_right_value("issue.read", "rw"), "r")

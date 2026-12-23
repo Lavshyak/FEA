@@ -74,6 +74,14 @@ project.issue.add: w
 | `issue.label.read` | read | `r` | список лейблов репозитория | `repos` |
 | `issue.label.write` | write | `w` | замена/добавление/снятие лейблов ишуя; поле `labels` в `PATCH` ишуя | `repos` |
 | `project.read` | read | `r` | список проектов и чтение доски проекта | `projects` (+ фильтрация карточек по `repos`) |
+| `project.create` | write | `w` | создание проекта | `projects` (по заголовку нового проекта или `Owner/*`) |
+| `project.update` | write | `w` | изменение `title`/`description`/`card_type`/`state` проекта | `projects` |
+| `project.delete` | write | `w` | удаление проекта | `projects` |
+| `project.column.create` | write | `w` | создание колонки проекта | `projects` |
+| `project.column.update` | write | `w` | изменение `title`/`color` колонки | `projects` |
+| `project.column.delete` | write | `w` | удаление колонки проекта | `projects` |
+| `project.column.move` | write | `w` | изменение порядка колонок проекта | `projects` |
+| `project.column.default` | write | `w` | назначение колонки по умолчанию | `projects` |
 | `project.issue.list` | read | `r` | список ишуев (карточек) проекта | `projects` (+ фильтрация карточек по `repos`) |
 | `project.issue.add` | write | `w` | добавить ишуй в проект (и при необходимости в колонку) | `projects` и `repos` |
 | `project.issue.remove` | write | `w` | убрать ишуй из проекта | `projects` и `repos` |
@@ -221,8 +229,76 @@ project.issue.add: w
   Карточки из чужих репозиториев вырезаются.
 - **Режим Forgejo:** проектные эндпоинты работают через web-адаптер
   (`hybrid`/`web`); в режиме `api` они отключены.
-- **Чего не даёт:** не разрешает менять состав проекта и не открывает
-  ишуи/лейблы/код репозиториев вне `repos`.
+- **Чего не даёт:** не разрешает менять проект/колонки и не открывает
+  ишуи/лейблы/код репозиториев вне `repos` (для управления нужны отдельные
+  claims `project.create`/`project.update`/`project.delete`/
+  `project.column.*`).
+
+### `project.create` — создание проекта
+
+- **Категория:** write-only. Допустимо `w`; `rw` → `w`; `r`/`x` отбрасываются.
+- **Что разрешает:** `POST /api/v1/orgs/{org}/projects` и
+  `POST /api/v1/users/{user}/projects` с `title`, `description`,
+  `template_type` (`none`/`basic_kanban`/`bug_triage`), `card_type`
+  (`text_only`/`images_and_text`).
+- **Ресурс:** `projects` должен разрешать заголовок нового проекта
+  (`Owner/Title` или `Owner/*`): id до создания ещё неизвестен. После
+  создания FEA находит id по списку проектов и дополнительно проверяет его
+  по allowlist.
+- **Режим Forgejo:** web-адаптер; в `api` отключено.
+- **Чего не даёт:** не разрешает читать/менять/удалять существующие проекты
+  и не открывает репозитории.
+
+### `project.update` — изменение проекта
+
+- **Категория:** write-only. Допустимо `w`; `rw` → `w`; `r`/`x` отбрасываются.
+- **Что разрешает:** `PATCH .../projects/{project_id}`: `title`, `description`,
+  `card_type` и/или `state` (`open`/`closed`). Ответ — `BoardOut`.
+- **Ресурс:** `projects` должен разрешать проект (по id или текущему
+  заголовку).
+- **Режим Forgejo:** web-адаптер; результат проверяется повторным чтением
+  доски и формы редактирования.
+
+### `project.delete` — удаление проекта
+
+- **Категория:** write-only. Допустимо `w`; `rw` → `w`; `r`/`x` отбрасываются.
+- **Что разрешает:** `DELETE .../projects/{project_id}`. Удаляет проект и
+  проверяет, что он исчез из списков open/closed.
+- **Ресурс:** `projects` должен разрешать проект.
+- **Режим Forgejo:** web-адаптер.
+
+### `project.column.create` / `project.column.update` / `project.column.delete`
+
+- **Категория:** write-only (`w`; `rw` → `w`; `r`/`x` отбрасываются).
+- **Что разрешают:**
+  - `create`: `POST .../projects/{project_id}/columns` — `title` и
+    опциональный `color` (только `#rrggbb`, 6 hex-цифр; 3-значная запись даёт HTTP 500 в Forgejo 17.0.4);
+  - `update`: `PUT .../projects/{project_id}/columns/{column_id}` — `title`
+    и/или `color` (пустой/`null` очищает цвет);
+  - `delete`: `DELETE .../projects/{project_id}/columns/{column_id}` (колонку
+    по умолчанию удалить нельзя — `409 CONFLICT`; сначала назначьте другую
+    колонкой по умолчанию).
+- **Ресурс:** `projects` должен разрешать проект.
+- **Режим Forgejo:** web-адаптер; результат проверяется повторным чтением
+  доски.
+
+### `project.column.move` — порядок колонок проекта
+
+- **Категория:** write-only (`w`; `rw` → `w`; `r`/`x` отбрасываются).
+- **Что разрешает:** `POST .../projects/{project_id}/columns/move` с
+  `{"column_ids": [...]}` — полный список всех колонок проекта ровно один
+  раз. Ответ — `BoardOut` с новым порядком.
+- **Ресурс:** `projects` должен разрешать проект.
+- **Режим Forgejo:** web-адаптер.
+
+### `project.column.default` — колонка по умолчанию
+
+- **Категория:** write-only (`w`; `rw` → `w`; `r`/`x` отбрасываются).
+- **Что разрешает:**
+  `POST .../projects/{project_id}/columns/{column_id}/default` — делает
+  колонку колонкой по умолчанию для новых карточек (идемпотентно).
+- **Ресурс:** `projects` должен разрешать проект.
+- **Режим Forgejo:** web-адаптер.
 
 ### `project.issue.list` — список ишуев проекта
 
@@ -337,6 +413,21 @@ project.issue.list: r
 project.issue.add: w
 project.issue.remove: w
 project.issue.move: w
+```
+
+### Администратор проектов организации
+
+```yaml
+projects: ["Acme/*"]
+project.read: r
+project.create: w
+project.update: w
+project.delete: w
+project.column.create: w
+project.column.update: w
+project.column.delete: w
+project.column.move: w
+project.column.default: w
 ```
 
 ## 6. Частые вопросы
