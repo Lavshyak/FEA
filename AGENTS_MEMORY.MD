@@ -17,7 +17,7 @@ General Forgejo 17.0.4 facts for this repo live in `AGENTS_MEMORY_GLOBAL_IN_PROJ
 - After changing descriptions/schemas in `fea/app.py` or `fea/schemas.py`, regenerate `docs/openapi.json`: `python3 -m fea openapi --output docs/openapi.json`. `test_openapi_artifact_is_committed_and_current` checks the artifact.
 - `--config` for the CLI goes before the subcommand: `python3 -m fea --config ... serve`.
 - При изменениях проекта поднимать версию (patch, если не оговорено иное) и синхронно обновлять `docker-compose.yml`, `docker-compose.caddy.yml` (`image` и `build.tags`: версия + `fea:latest`), `fea/__init__.py`, `pyproject.toml`, затем `python3 -m fea openapi --output docs/openapi.json` (версия попадает в OpenAPI).
-- Record found bugs/mismatches in `docs/findings.md`.
+- Record found bugs/mismatches in `docs/findings.md` (fixed) and open stand issues in `docs/known-issues.md`.
 
 ## Resolved incident (live stand, 2026-12-22, closed 2026-12-23 ~00:06 UTC)
 

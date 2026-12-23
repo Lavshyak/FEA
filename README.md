@@ -229,6 +229,7 @@ Web-UI не создаёт отдельного серверного проце�
 - [docs/forgejo-browser-api.md](docs/forgejo-browser-api.md) — полный каталог браузерных маршрутов Forgejo 17.0.4 (CSV/JSON), механика web-запросов и gap-анализ.
 - [docs/decisions.md](docs/decisions.md) — принятые архитектурные решения.
 - [docs/findings.md](docs/findings.md) — журнал найденных и исправленных проблем.
+- [docs/known-issues.md](docs/known-issues.md) — открытые проблемы, обнаруженные на живом стенде.
 
 ## Статус
 
