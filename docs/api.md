@@ -58,10 +58,10 @@ GET /api/v1/me               # токен/пользователь и его п�
 ### Аутентификация FEA
 
 ```text
-POST /api/v1/auth/login      # логин/пароль -> JWT, CSRF и HttpOnly cookie fea_session
+POST /api/v1/auth/login      # логин/пароль -> JWT, CSRF и HttpOnly cookie fea_session (7 дней)
 GET  /api/v1/auth/session    # текущий FEA-пользователь, CSRF, срок действия
-POST /api/v1/auth/refresh    # новый JWT/CSRF и cookie; старая сессия отзывается
-POST /api/v1/auth/logout     # отзыв текущей сессии и очистка cookie
+POST /api/v1/auth/refresh    # новый JWT и cookie; сессия продлевается
+POST /api/v1/auth/logout     # отзыв текущей сессии и очистка cookie fea_session
 POST /api/v1/auth/password   # смена пароля; отзывает все сессии пользователя
 ```
 
@@ -75,10 +75,13 @@ control API, control token не принимается в action API. Для coo
 пароль печатается в stdout один раз.
 
 Сессии FEA-пользователей хранятся на сервере (таблица `fea_sessions`, ключ —
-`jti` из JWT). `refresh` ротирует сессию и отзывает предыдущую; `logout`
-отзывает текущую; смена/сброс пароля, смена роли и отключение пользователя
-отзывают все его сессии. JWT/cookie без активной записи в `fea_sessions`
-отклоняются (`401`).
+`jti` из JWT). Одна HttpOnly cookie `fea_session` содержит JWT со сроком
+скользящей сессии (`session_ttl_seconds`, по умолчанию 7 дней). `refresh`
+выпускает новый JWT для того же `jti` и продлевает срок сессии и cookie;
+CSRF-токен привязан к `jti` и поэтому стабилен для всех вкладок. `logout`
+отзывает текущую сессию и очищает cookie; смена/сброс пароля, смена роли и
+отключение пользователя отзывают все его сессии. JWT/cookie без активной
+записи в `fea_sessions` отклоняются (`401`).
 
 Rate limit: `POST /api/v1/auth/login` — отдельно по IP+username
 (`login_rate_limit`, по умолчанию 10/мин) и по IP (`login_ip_rate_limit`, 30/мин);

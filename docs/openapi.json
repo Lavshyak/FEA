@@ -3,7 +3,7 @@
   "info": {
     "title": "FEA — Forgejo Extended API",
     "description": "\nFEA (**Forgejo Extended API**) — action-based шлюз перед Forgejo для ИИ-агентов\nи автоматизаций, с web-UI и control API для управления токенами.\n\nАгент не получает cookie, пароль или персональный токен Forgejo. Он получает\nсобственный action-токен FEA, в котором явно перечислены разрешённые действия\nи ресурсы. FEA проверяет claims и выполняет операцию от имени заранее\nнастроенного аккаунта Forgejo: через официальный REST API, а для операций,\nкоторых в API ещё нет (проекты/доски Forgejo 17.0.4), — через ограниченный\nweb-адаптер. Проекты поддерживаются как на уровне организации, так и на уровне\nпользователя Forgejo (`/api/v1/users/{username}/projects...`).\n\n## Аутентификация\n\n- **Action API** (`/api/v1/repos/...`, `/api/v1/orgs/.../projects...`,\n  `/api/v1/users/.../projects...`, `/api/v1/me`): `Authorization: Bearer\n  fea_act_<id>_<secret>`.\n- **Control API** (`/api/v1/fea-users`, `/api/v1/forgejo-users`,\n  `/api/v1/tokens`, `/api/v1/audit`): JWT FEA-пользователя (`Authorization:\n  Bearer <JWT>`), control-токен `Authorization: Bearer fea_ctl_<id>_<secret>`\n  или HttpOnly cookie сессии web-UI `fea_session`. Для изменяющих запросов с\n  cookie обязателен заголовок `X-FEA-CSRF` (значение выдаёт `/api/v1/auth/login`\n  и `/api/v1/auth/session`).\n- `/api/v1/healthz`, `/api/v1/auth/login`, `/api/v1/openapi.json` и web-UI\n  доступны без аутентификации.\n\nControl-токены не принимаются в action API, action-токены не принимаются в\ncontrol API. Токены хранятся в БД только как SHA-256-хэш секрета и показываются\nодин раз при выпуске/перевыпуске.\n\n## Права (claims)\n\nПрава выдаются в YAML и проверяются по принципу deny-by-default:\n\n- действия: `issue.*`, `issue.comment.*`, `issue.label.*`, `project.*`;\n- режимы: `r` — чтение, `w` — запись, `rw` — чтение и запись, `x` — запрет\n  (нормализуется в отсутствие claim); у действий только на чтение остаётся\n  только `r` (`rw` → `r`, `w` отбрасывается), у действий только на запись —\n  только `w` (`rw` → `w`, `r` отбрасывается);\n- обязательный `expiresAt` (ISO 8601 / .NET round-trip), `forgejoAPIVersion`;\n- явные allowlist'ы ресурсов `repos: [\"Owner/repo\", \"Owner/*\"]` и\n  `projects: [\"Owner/1\", \"Owner/ProjectName\"]`: пустой или отсутствующий\n  список не разрешает ни один репозиторий/проект соответственно; шаблоны без\n  `/` (голые имена/ID) отклоняются при валидации claims;\n- карточки на доске и в списке ишуев проекта дополнительно фильтруются по\n  allowlist `repos`; право на проект не раскрывает карточки репозиториев вне\n  `repos`.\n\n## Режимы Forgejo (`forgejo_mode`)\n\n- `hybrid` — REST API и web-адаптер (проекты) доступны;\n- `api` — web-адаптер и cookie-операции отключены, проектные эндпоинты\n  недоступны;\n- `web` — только web-адаптер: проектные операции работают, REST-эндпоинты\n  ишуев/комментариев/лейблов отключены.\n\n## Rate limit и лимит тела\n\n- `POST /api/v1/auth/login` ограничивается по IP+username и отдельно по IP;\n  control API (JWT/cookie/control token) — по IP и пользователю/токену;\n  action API — по токену и IP. При превышении возвращается `429 RATE_LIMITED`\n  с заголовком `Retry-After`. `X-Forwarded-For` не учитывается.\n- Лимит `max_body_bytes` применяется к фактически прочитанным байтам тела,\n  включая `Transfer-Encoding: chunked`; некорректный `Content-Length` даёт\n  `400`.\n\n## Роли FEA-пользователей\n\n- `admin`: управляет пользователями FEA, любыми токенами (включая\n  control-токены), смотрит аудит.\n- `user`: управляет пользователями Forgejo (добавляет по cookie, обновляет\n  cookie, проверяет сессию, задаёт/очищает PAT), видит список пользователей\n  Forgejo, создаёт action-токены и видит/обслуживает только свои токены; чужие\n  токены скрыты, control-токены создаёт только администратор. Менять claims и\n  привязку к Forgejo у существующего токена может только администратор.\n\n## Формат ошибок\n\nОшибки всегда возвращаются в едином виде:\n\n```json\n{\"error\": {\"code\": \"PERMISSION_DENIED\", \"message\": \"...\"}}\n```\n\nОсновные коды: `INVALID_REQUEST`, `UNAUTHENTICATED`, `PERMISSION_DENIED`,\n`NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `PASSWORD_CHANGE_REQUIRED`,\n`UPSTREAM_ERROR`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_SESSION_EXPIRED`.\n\n## DTO и безопасность\n\nОтветы формируются по allowlist: сырые поля Forgejo (внутренние ID,\n`repository`, `original_author`, `assets` и т.п.) наружу не отдаются.\nCookie и PAT Forgejo, а также пароли FEA-пользователей хранятся только в\nзащищённом виде (AES-GCM с раздельными AAD) и никогда не возвращаются API,\nweb-UI, в логи или аудит. PAT можно задать в web-UI (у пользователя Forgejo\nили при создании/редактировании action-токена); при отсутствии PAT\nиспользуется глобальный `forgejo_token`/`FEA_FORGEJO_TOKEN`. Каждый запрос\nпишется в аудит-лог без секретов.\n\nПодробная документация: `README.md` и каталог `docs/` репозитория.\n",
-    "version": "0.2.8"
+    "version": "0.2.9"
   },
   "servers": [
     {
@@ -167,7 +167,7 @@
           "fea-auth"
         ],
         "summary": "Вход FEA-пользователя",
-        "description": "Проверяет логин и пароль, возвращает короткоживущий JWT и CSRF-токен и устанавливает HttpOnly cookie `fea_session`. При первом входе `fea_user.must_change_password=true` — до смены пароля control API отвечает `403 PASSWORD_CHANGE_REQUIRED`. Попытки ограничены rate limit'ом по IP+username и по IP (`429` с `Retry-After`).",
+        "description": "Проверяет логин и пароль, возвращает JWT и CSRF-токен и устанавливает HttpOnly cookie `fea_session` на срок скользящей сессии (`session_ttl_seconds`, по умолчанию 7 дней). При первом входе `fea_user.must_change_password=true` — до смены пароля control API отвечает `403 PASSWORD_CHANGE_REQUIRED`. Попытки ограничены rate limit'ом по IP+username и по IP (`429` с `Retry-After`).",
         "operationId": "auth_login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -439,7 +439,7 @@
           "fea-auth"
         ],
         "summary": "Обновить JWT и cookie сессии",
-        "description": "Выпускает новый JWT, ротирует сессию и переустанавливает cookie; предыдущая сессия отзывается. Доступно по cookie или Bearer JWT; для cookie требуется `X-FEA-CSRF`.",
+        "description": "Продлевает серверную сессию и переустанавливает `fea_session` с новым JWT и сроком (CSRF стабилен в рамках сессии). Доступно по cookie или Bearer JWT; для cookie требуется `X-FEA-CSRF`.",
         "operationId": "auth_refresh_api_v1_auth_refresh_post",
         "responses": {
           "200": {
@@ -569,7 +569,7 @@
           "fea-auth"
         ],
         "summary": "Выход из web-UI",
-        "description": "Отзывает текущую сессию на сервере и очищает cookie. Для cookie-аутентификации требуется `X-FEA-CSRF`.",
+        "description": "Отзывает текущую сессию на сервере и очищает `fea_session`. Для cookie-аутентификации требуется `X-FEA-CSRF`.",
         "operationId": "auth_logout_api_v1_auth_logout_post",
         "responses": {
           "200": {

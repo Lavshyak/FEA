@@ -61,7 +61,7 @@ class Settings:
     login_ip_rate_limit: int = 30  # login attempts per minute per IP
     request_timeout: float = 10.0
     audit_enabled: bool = True
-    jwt_ttl_seconds: int = 900
+    session_ttl_seconds: int = 604800  # 7 дней, скользящая сессия
     jwt_secret: str | None = None
     cookie_secure: bool = False
     primary_admin_username: str = "admin"
@@ -69,6 +69,7 @@ class Settings:
     def __post_init__(self) -> None:
         if self.forgejo_base_url:
             self.forgejo_base_url = normalize_forgejo_base_url(self.forgejo_base_url)
+        self.session_ttl_seconds = max(30, int(self.session_ttl_seconds))
 
     @property
     def listen_host(self) -> str:
@@ -135,7 +136,7 @@ ENV_MAP: dict[str, tuple[str, type]] = {
     "FEA_LOGIN_IP_RATE_LIMIT": ("login_ip_rate_limit", int),
     "FEA_REQUEST_TIMEOUT": ("request_timeout", float),
     "FEA_AUDIT_ENABLED": ("audit_enabled", bool),
-    "FEA_JWT_TTL_SECONDS": ("jwt_ttl_seconds", int),
+    "FEA_SESSION_TTL_SECONDS": ("session_ttl_seconds", int),
     "FEA_JWT_SECRET": ("jwt_secret", str),
     "FEA_COOKIE_SECURE": ("cookie_secure", bool),
     "FEA_PRIMARY_ADMIN_USERNAME": ("primary_admin_username", str),

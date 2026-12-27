@@ -431,7 +431,8 @@ class TestLiveAuthAndSessions(LiveE2EBase):
             )
             self.assertEqual(r.status_code, 200, r.text)
 
-            # Refresh rotates the session and revokes the old JWT/cookie.
+            # Refresh extends the same server-side session, issues a new JWT
+            # and keeps CSRF stable.
             r = client.post(
                 "/api/v1/auth/refresh", headers={"X-FEA-CSRF": csrf}
             )
@@ -440,18 +441,11 @@ class TestLiveAuthAndSessions(LiveE2EBase):
             new_jwt = refreshed["access_token"]
             new_csrf = refreshed["csrf_token"]
             self.assertNotEqual(new_jwt, jwt)
-            self.assertNotEqual(new_csrf, csrf)
+            self.assertEqual(new_csrf, csrf)
+            set_cookie = r.headers.get_list("set-cookie")
+            self.assertTrue(any("fea_session=" in item for item in set_cookie))
+            self.assertFalse(any("fea_refresh=" in item for item in set_cookie))
 
-            stale_bearer = ctx.fea.get(
-                "/api/v1/auth/session",
-                headers={"Authorization": f"Bearer {jwt}"},
-            )
-            self.assertEqual(stale_bearer.status_code, 401)
-            stale_cookie = ctx.fea.get(
-                "/api/v1/auth/session",
-                headers={"Cookie": f"fea_session={jwt}"},
-            )
-            self.assertEqual(stale_cookie.status_code, 401)
             self.assertEqual(
                 ctx.fea.get(
                     "/api/v1/auth/session",

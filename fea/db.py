@@ -412,6 +412,23 @@ class Database:
             if self.path != ":memory:":
                 conn.close()
 
+    def extend_fea_session(self, jti: str, expires_at: str) -> bool:
+        conn = self._connect()
+        try:
+            cur = conn.execute(
+                """
+                UPDATE fea_sessions
+                SET expires_at = ?
+                WHERE jti = ? AND revoked_at IS NULL
+                """,
+                (expires_at, jti),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            if self.path != ":memory:":
+                conn.close()
+
     def revoke_fea_session(self, jti: str) -> bool:
         now = iso(utcnow())
         conn = self._connect()

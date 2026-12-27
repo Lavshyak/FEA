@@ -8,9 +8,9 @@ services:
       context: .
       dockerfile: Dockerfile
       tags:
-        - fea:0.2.8
+        - fea:0.2.9
         - fea:latest
-    image: fea:0.2.8
+    image: fea:0.2.9
     container_name: fea
     restart: unless-stopped
     expose:
@@ -28,6 +28,7 @@ services:
       # За Caddy доступ идёт по HTTPS — cookie сессии должны быть Secure.
       FEA_COOKIE_SECURE: "${FEA_COOKIE_SECURE:-true}"
       FEA_JWT_SECRET: "${FEA_JWT_SECRET:-}"
+      FEA_SESSION_TTL_SECONDS: "${FEA_SESSION_TTL_SECONDS:-604800}"
       FEA_DEFAULT_RATE_LIMIT: "${FEA_DEFAULT_RATE_LIMIT:-60}"
       FEA_AUDIT_ENABLED: "${FEA_AUDIT_ENABLED:-true}"
       FEA_PRIMARY_ADMIN_USERNAME: "${FEA_PRIMARY_ADMIN_USERNAME:-admin}"

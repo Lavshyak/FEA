@@ -29,25 +29,30 @@ def csrf_for_jti(signing_key: bytes, jti: str) -> str:
 
 
 def issue_access_token(
-    settings: Settings, user: dict[str, Any]
+    settings: Settings,
+    user: dict[str, Any],
+    *,
+    jti: str | None = None,
+    expires_at: datetime | None = None,
 ) -> tuple[str, int, str, str]:
     """Return (jwt, expires_at_epoch, jti, csrf_token)."""
     key = jwt_signing_key(settings)
     now = datetime.now(timezone.utc)
-    ttl = max(30, int(settings.jwt_ttl_seconds))
-    expires_at = now + timedelta(seconds=ttl)
-    jti = secrets.token_hex(16)
+    ttl = max(30, int(settings.session_ttl_seconds))
+    expires = expires_at or (now + timedelta(seconds=ttl))
+    resolved_jti = jti or secrets.token_hex(16)
     payload = {
         "sub": str(user["id"]),
         "username": user["username"],
         "role": user["role"],
         "typ": "fea_access",
         "iat": int(now.timestamp()),
-        "exp": int(expires_at.timestamp()),
-        "jti": jti,
+        "exp": int(expires.timestamp()),
+        "jti": resolved_jti,
+        "rnd": secrets.token_hex(8),
     }
     token = jwt.encode(payload, key, algorithm=JWT_ALGORITHM)
-    return token, int(expires_at.timestamp()), jti, csrf_for_jti(key, jti)
+    return token, int(expires.timestamp()), resolved_jti, csrf_for_jti(key, resolved_jti)
 
 
 def decode_access_token(settings: Settings, token: str) -> dict[str, Any] | None:

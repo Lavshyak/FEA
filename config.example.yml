@@ -17,7 +17,7 @@ request_timeout: 10
 audit_enabled: true
 
 # FEA web-UI / JWT (v0.2)
-jwt_ttl_seconds: 900          # короткоживущий JWT, 15 минут
+session_ttl_seconds: 604800  # скользящая сессия и cookie fea_session, 7 дней
 # jwt_secret: "<отдельный секрет HS256; по умолчанию выводится из encryption key>"
 cookie_secure: false          # true за HTTPS reverse proxy
 primary_admin_username: admin # создаётся один раз при первом запуске

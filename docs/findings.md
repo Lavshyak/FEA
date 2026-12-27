@@ -206,3 +206,20 @@
   (`test_web_mode_project_and_column_management`),
   `TestLiveProjects` (`test_project_and_column_management_lifecycle`,
   `test_user_project_management_lifecycle`).
+
+## 14. Частый повторный вход в web-UI
+
+- **Статус:** исправлено 2026-12-27.
+- **Проблема:** `fea_session` имела `max_age` = `jwt_ttl_seconds` (15 минут),
+  серверная запись `fea_sessions` тоже жила 15 минут, а `refresh` отзывал
+  старую сессию. После простоя или закрытия вкладки браузер удалял cookie и
+  требовал логин снова; при нескольких вкладках ротация создавала гонки
+  refresh/CSRF и могла выкидывать на экран входа.
+- **Исправление:** одна скользящая HttpOnly cookie `fea_session` с
+  `session_ttl_seconds` (по умолчанию 7 дней) и серверной сессией того же
+  срока. `refresh` продлевает сессию и выпускает новый JWT для того же `jti`,
+  поэтому CSRF стабилен и несколько вкладок не мешают друг другу. `logout`,
+  смена/сброс пароля, смена роли и disable по-прежнему отзывают сессию.
+- **Тесты:** `TestBootstrapAndAuth`, `TestSessionRevocation`
+  (`test_refresh_extends_single_session_cookie_and_keeps_csrf`,
+  `test_logout_revokes_session`), `TestLiveAuth`.

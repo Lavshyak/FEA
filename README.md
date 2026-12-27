@@ -127,7 +127,7 @@ docker compose logs -f fea   # временный пароль admin печат�
 
 - Образ: `Dockerfile` (Python 3.12 slim, непривилегированный пользователь `fea`,
   healthcheck на `/api/v1/healthz`). Сборка получает теги `fea:<версия>`
-  (сейчас `fea:0.2.8`) и `fea:latest`.
+  (сейчас `fea:0.2.9`) и `fea:latest`.
 - Данные (`fea.db`) и ключ шифрования (`cookie.key`) лежат в `/data`
   (в `docker-compose.caddy.yml` — в volume `fea-data`; в `docker-compose.yml`
   можно раскомментировать отдельный volume `fea-data`). Если `FEA_ENCRYPTION_KEY`
@@ -257,9 +257,9 @@ Web-UI не создаёт отдельного серверного проце�
   плоскостей action/control API;
 - FEA-пользователи (`feaUser`): argon2id-пароли, роли `admin`/`user`,
   первичный администратор с одноразовым временным паролем, JWT + HttpOnly
-  cookie `fea_session`, серверный реестр сессий `fea_sessions`
-  (ротация/отзыв при refresh, logout, смене пароля/роли, disable), CSRF
-  `X-FEA-CSRF`, rate limit входа и control API;
+  cookie `fea_session` (скользящая сессия 7 дней), серверный реестр сессий
+  `fea_sessions` (продление при refresh/активности, отзыв при logout, смене
+  пароля/роли, disable), CSRF `X-FEA-CSRF`, rate limit входа и control API;
 - web-UI без сборщика: главный экран пользователей Forgejo с action-токенами,
   добавление/обновление cookie, задание/замена/очистка PAT Forgejo (в модалке
   пользователя Forgejo и в редакторе action-токена; секрет не показывается,

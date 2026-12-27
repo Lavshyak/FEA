@@ -206,7 +206,10 @@ class TestBootstrapAndAuth(ControlTestBase):
             )
             self.assertEqual(r.status_code, 200, r.text)
             new_csrf = r.json()["csrf_token"]
-            self.assertNotEqual(new_csrf, csrf)
+            self.assertEqual(new_csrf, csrf)
+            set_cookie = r.headers.get_list("set-cookie")
+            self.assertTrue(any("fea_session=" in item for item in set_cookie))
+            self.assertFalse(any("fea_refresh=" in item for item in set_cookie))
             self.assertEqual(client.get("/api/v1/tokens").status_code, 200)
             r = client.post(
                 "/api/v1/auth/logout", headers={"X-FEA-CSRF": new_csrf}
@@ -297,7 +300,7 @@ class TestSessionRevocation(ControlTestBase):
     def _cookie(self, token: str) -> dict[str, str]:
         return {"Cookie": f"fea_session={token}"}
 
-    def test_refresh_rotates_and_revokes_old_session(self):
+    def test_refresh_extends_single_session_cookie_and_keeps_csrf(self):
         self.make_fea_user("ada", "AdminPass123!")
         client = TestClient(self.app)
         other = TestClient(self.app)
@@ -306,11 +309,17 @@ class TestSessionRevocation(ControlTestBase):
             self.assertEqual(r.status_code, 200, r.text)
             old_jwt = r.json()["access_token"]
             old_csrf = r.json()["csrf_token"]
+            set_cookie = r.headers.get_list("set-cookie")
+            session_cookies = [item for item in set_cookie if "fea_session=" in item]
+            self.assertEqual(len(session_cookies), 1)
+            self.assertIn("Max-Age=604800", session_cookies[0])
+            self.assertFalse(any("fea_refresh=" in item for item in set_cookie))
 
             r = client.get("/api/v1/tokens", headers=self._bearer(old_jwt))
             self.assertEqual(r.status_code, 200)
 
-            # Refresh via Bearer JWT rotates the session and revokes the old jti.
+            # Refresh extends the same server-side session and issues a new
+            # JWT with the same jti/CSRF (safe for multiple tabs).
             r = client.post(
                 "/api/v1/auth/refresh", headers=self._bearer(old_jwt)
             )
@@ -318,24 +327,17 @@ class TestSessionRevocation(ControlTestBase):
             new_jwt = r.json()["access_token"]
             new_csrf = r.json()["csrf_token"]
             self.assertNotEqual(new_jwt, old_jwt)
-            self.assertNotEqual(new_csrf, old_csrf)
+            self.assertEqual(new_csrf, old_csrf)
+            refreshed_cookies = r.headers.get_list("set-cookie")
+            self.assertTrue(any("fea_session=" in item for item in refreshed_cookies))
+            self.assertFalse(any("fea_refresh=" in item for item in refreshed_cookies))
 
             self.assertEqual(
-                other.get("/api/v1/tokens", headers=self._bearer(old_jwt)).status_code,
-                401,
-            )
-            self.assertEqual(
-                other.get(
-                    "/api/v1/auth/session", headers=self._cookie(old_jwt)
-                ).status_code,
-                401,
-            )
-            self.assertEqual(
-                other.get("/api/v1/tokens", headers=self._bearer(new_jwt)).status_code,
+                other.get("/api/v1/auth/session", headers=self._cookie(new_jwt)).status_code,
                 200,
             )
             self.assertEqual(
-                other.get("/api/v1/auth/session", headers=self._cookie(new_jwt)).status_code,
+                other.get("/api/v1/tokens", headers=self._bearer(new_jwt)).status_code,
                 200,
             )
         finally:
@@ -356,6 +358,7 @@ class TestSessionRevocation(ControlTestBase):
                 "/api/v1/auth/logout", headers={"X-FEA-CSRF": csrf}
             )
             self.assertEqual(r.status_code, 200, r.text)
+            self.assertIsNone(client.cookies.get("fea_session"))
 
             self.assertEqual(
                 other.get(

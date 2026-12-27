@@ -108,14 +108,22 @@ def _fea_user_dto(state: AppState, user: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _session_expiry(state: AppState) -> datetime:
+    ttl = max(30, int(state.settings.session_ttl_seconds))
+    return utcnow() + timedelta(seconds=ttl)
+
+
 def _issue_session(
     state: AppState, user: dict[str, Any]
 ) -> tuple[str, int, str, str]:
-    token, exp, jti, csrf = issue_access_token(state.settings, user)
+    session_expires = _session_expiry(state)
+    token, exp, jti, csrf = issue_access_token(
+        state.settings, user, expires_at=session_expires
+    )
     state.db.create_fea_session(
         jti,
         int(user["id"]),
-        iso(datetime.fromtimestamp(exp, tz=timezone.utc)),
+        iso(session_expires),
     )
     return token, exp, jti, csrf
 
@@ -152,15 +160,17 @@ def session_info(state: AppState, ctx: FEAUserContext) -> dict[str, Any]:
 
 
 def refresh_session(state: AppState, ctx: FEAUserContext) -> dict[str, Any]:
-    if ctx.via == "control_token":
+    if ctx.via == "control_token" or not ctx.jti:
         raise permission_denied("Control token cannot be exchanged for a session")
     user = state.db.get_fea_user(int(ctx.user["id"]))
     if user is None or user["status"] != "active":
         raise unauthenticated("FEA user is not active")
-    token, exp, _new_jti, csrf = _issue_session(state, user)
-    # Rotation: issue the replacement first, then revoke the previous session.
-    if ctx.jti:
-        state.db.revoke_fea_session(ctx.jti)
+    session_expires = _session_expiry(state)
+    if not state.db.extend_fea_session(ctx.jti, iso(session_expires)):
+        raise unauthenticated("FEA session has been revoked")
+    token, exp, _jti, csrf = issue_access_token(
+        state.settings, user, jti=ctx.jti, expires_at=session_expires
+    )
     return {
         "access_token": token,
         "token_type": "bearer",

@@ -464,7 +464,7 @@ def create_app(
         response.set_cookie(
             key=SESSION_COOKIE_NAME,
             value=token,
-            max_age=max(30, int(settings.jwt_ttl_seconds)),
+            max_age=max(30, int(settings.session_ttl_seconds)),
             httponly=True,
             samesite="lax",
             secure=bool(settings.cookie_secure),
@@ -583,7 +583,7 @@ def create_app(
             response = early
         else:
             response = await call_next(request)
-    
+
         latency_ms = int((time.perf_counter() - started) * 1000)
         if settings.audit_enabled:
             status_code = response.status_code
@@ -674,11 +674,12 @@ def create_app(
         tags=["fea-auth"],
         summary="Вход FEA-пользователя",
         description=(
-            "Проверяет логин и пароль, возвращает короткоживущий JWT и CSRF-токен "
-            "и устанавливает HttpOnly cookie `fea_session`. При первом входе "
-            "`fea_user.must_change_password=true` — до смены пароля control API "
-            "отвечает `403 PASSWORD_CHANGE_REQUIRED`. Попытки ограничены rate "
-            "limit'ом по IP+username и по IP (`429` с `Retry-After`)."
+            "Проверяет логин и пароль, возвращает JWT и CSRF-токен и "
+            "устанавливает HttpOnly cookie `fea_session` на срок скользящей "
+            "сессии (`session_ttl_seconds`, по умолчанию 7 дней). При первом "
+            "входе `fea_user.must_change_password=true` — до смены пароля "
+            "control API отвечает `403 PASSWORD_CHANGE_REQUIRED`. Попытки "
+            "ограничены rate limit'ом по IP+username и по IP (`429` с `Retry-After`)."
         ),
         response_model=LoginOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -726,9 +727,9 @@ def create_app(
         tags=["fea-auth"],
         summary="Обновить JWT и cookie сессии",
         description=(
-            "Выпускает новый JWT, ротирует сессию и переустанавливает cookie; "
-            "предыдущая сессия отзывается. Доступно по cookie или Bearer JWT; "
-            "для cookie требуется `X-FEA-CSRF`."
+            "Продлевает серверную сессию и переустанавливает `fea_session` с "
+            "новым JWT и сроком (CSRF стабилен в рамках сессии). Доступно по "
+            "cookie или Bearer JWT; для cookie требуется `X-FEA-CSRF`."
         ),
         response_model=LoginOut,
         responses=COMMON_ERROR_RESPONSES,
@@ -747,7 +748,7 @@ def create_app(
         tags=["fea-auth"],
         summary="Выход из web-UI",
         description=(
-            "Отзывает текущую сессию на сервере и очищает cookie. Для "
+            "Отзывает текущую сессию на сервере и очищает `fea_session`. Для "
             "cookie-аутентификации требуется `X-FEA-CSRF`."
         ),
         response_model=LogoutOut,
